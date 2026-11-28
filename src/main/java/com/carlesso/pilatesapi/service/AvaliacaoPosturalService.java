@@ -11,6 +11,7 @@ import com.carlesso.pilatesapi.entity.AvaliacaoFisioterapeutica;
 import com.carlesso.pilatesapi.entity.AvaliacaoPostural;
 import com.carlesso.pilatesapi.entity.Paciente;
 import com.carlesso.pilatesapi.entity.Reavaliacao;
+import com.carlesso.pilatesapi.entity.enums.AchadoPosturalVista;
 import com.carlesso.pilatesapi.entity.enums.CodigoLandmark;
 import com.carlesso.pilatesapi.entity.enums.StatusAvaliacaoPostural;
 import com.carlesso.pilatesapi.exception.BusinessException;
@@ -29,6 +30,7 @@ import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -121,6 +123,7 @@ public class AvaliacaoPosturalService {
         analise.setPaciente(paciente);
         analise.setVista(dto.vista());
         aplicarVinculo(analise, dto.avaliacaoFisioterapeuticaId(), dto.reavaliacaoId());
+        aplicarAchados(analise, dto.achados());
         analise.setStatus(StatusAvaliacaoPostural.RASCUNHO);
         // dataCriacao/criadoPor preenchidos pelo Spring Data Auditing (EntidadeAuditavel)
 
@@ -179,6 +182,7 @@ public class AvaliacaoPosturalService {
         if (dto.calibracaoCmPorUnidade() != null) analise.setCalibracaoCmPorUnidade(dto.calibracaoCmPorUnidade());
         if (dto.proporcaoImagem() != null) analise.setProporcaoImagem(dto.proporcaoImagem());
         if (dto.observacoes() != null) analise.setObservacoes(dto.observacoes());
+        aplicarAchados(analise, dto.achados());
 
         return montarResposta(avaliacaoPosturalRepository.saveAndFlush(analise));
     }
@@ -441,6 +445,22 @@ public class AvaliacaoPosturalService {
                 throw new BusinessException("Ponto marcado em duplicidade: " + landmark.codigo());
             }
         }
+    }
+
+    /**
+     * Achados da vista da análise (#256). Lista ausente não muda o que está gravado; presente, substitui, com os
+     * repetidos descartados na ordem em que chegaram — a mesma semântica das opções da #248. Achado de outra vista ou
+     * fora do enum vira 400.
+     */
+    private void aplicarAchados(AvaliacaoPostural analise, List<String> achados) {
+        if (achados == null) {
+            return;
+        }
+        LinkedHashSet<String> unicos = new LinkedHashSet<>();
+        for (String achado : achados) {
+            unicos.add(AchadoPosturalVista.exigirDaVista(achado, analise.getVista()));
+        }
+        analise.setAchados(List.copyOf(unicos));
     }
 
     private AvaliacaoPosturalResponseDTO montarResposta(AvaliacaoPostural analise) {

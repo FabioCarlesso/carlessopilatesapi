@@ -6,6 +6,7 @@ import com.carlesso.pilatesapi.entity.Paciente;
 import com.carlesso.pilatesapi.exception.ResourceNotFoundException;
 import com.carlesso.pilatesapi.repository.AnamneseRepository;
 import com.carlesso.pilatesapi.repository.AvaliacaoFisioterapeuticaRepository;
+import com.carlesso.pilatesapi.repository.AvaliacaoPosturalRepository;
 import com.carlesso.pilatesapi.repository.EvolucaoSessaoRepository;
 import com.carlesso.pilatesapi.repository.PacienteRepository;
 import com.carlesso.pilatesapi.repository.PlanoTratamentoRepository;
@@ -43,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
  *       início (que ainda valia quando o período começou) e as feitas dentro dele. Sem período, todas.
  *   <li><b>Plano de tratamento</b>: os não excluídos cuja vigência ({@code dataInicio} até {@code dataFimPrevista},
  *       aberta quando nula) cruza o período.
+ *   <li><b>Análise postural</b> (#256): as concluídas e ativas criadas no período, com os achados da vista.
  * </ul>
  *
  * <p>Não há tabela de auditoria de ações (a autoria das entidades é só criação/alteração), então a exportação fica
@@ -64,6 +66,7 @@ public class ProntuarioService {
     private final AvaliacaoFisioterapeuticaRepository avaliacaoRepository;
     private final PlanoTratamentoRepository planoRepository;
     private final ReavaliacaoRepository reavaliacaoRepository;
+    private final AvaliacaoPosturalRepository analisePosturalRepository;
     private final EvolucaoSessaoRepository evolucaoRepository;
     private final ProntuarioPdfExporterService exporter;
     private final AuditorAware<String> auditor;
@@ -77,6 +80,7 @@ public class ProntuarioService {
             AvaliacaoFisioterapeuticaRepository avaliacaoRepository,
             PlanoTratamentoRepository planoRepository,
             ReavaliacaoRepository reavaliacaoRepository,
+            AvaliacaoPosturalRepository analisePosturalRepository,
             EvolucaoSessaoRepository evolucaoRepository,
             ProntuarioPdfExporterService exporter,
             AuditorAware<String> auditor,
@@ -87,6 +91,7 @@ public class ProntuarioService {
                 avaliacaoRepository,
                 planoRepository,
                 reavaliacaoRepository,
+                analisePosturalRepository,
                 evolucaoRepository,
                 exporter,
                 auditor,
@@ -99,6 +104,7 @@ public class ProntuarioService {
             AvaliacaoFisioterapeuticaRepository avaliacaoRepository,
             PlanoTratamentoRepository planoRepository,
             ReavaliacaoRepository reavaliacaoRepository,
+            AvaliacaoPosturalRepository analisePosturalRepository,
             EvolucaoSessaoRepository evolucaoRepository,
             ProntuarioPdfExporterService exporter,
             AuditorAware<String> auditor,
@@ -110,6 +116,7 @@ public class ProntuarioService {
         this.avaliacaoRepository = avaliacaoRepository;
         this.planoRepository = planoRepository;
         this.reavaliacaoRepository = reavaliacaoRepository;
+        this.analisePosturalRepository = analisePosturalRepository;
         this.evolucaoRepository = evolucaoRepository;
         this.exporter = exporter;
     }
@@ -143,6 +150,7 @@ public class ProntuarioService {
                 avaliacoesVigentes(avaliacaoRepository.findByPacienteAte(pacienteId, ate), inicio),
                 planoRepository.findVigentesNoPeriodo(pacienteId, de, ate),
                 reavaliacaoRepository.findByPacienteNoPeriodo(pacienteId, de, ate),
+                analisePosturalRepository.findConcluidasDoPacienteNoPeriodo(pacienteId, de, ate),
                 evolucoes,
                 LocalDateTime.now(relogio));
         byte[] pdf = exporter.exportarProntuario(prontuario);

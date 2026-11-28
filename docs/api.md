@@ -534,12 +534,16 @@ avaliações, inclusive no histórico, que fica sob `/pacientes`.
 
 | Método | Endpoint | Descrição |
 |---|---|---|
-| `GET` | `/avaliacoes/opcoes` | Catálogo dos campos estruturados de anamnese, avaliação e reavaliação, com as opções de cada um |
+| `GET` | `/avaliacoes/opcoes` | Catálogo dos campos estruturados de anamnese, avaliação e reavaliação, com as opções de cada um, e dos achados da análise postural por vista |
 
 O catálogo traz `campos: [{campo, rotulo, selecao, comResultado, opcoes: [{valor, rotulo, ativa}], campoComplemento}]`.
 `campo` é o nome da propriedade nos DTOs, `selecao` é `UNICA` ou `MULTIPLA`, `comResultado` só é `true` em
 `testesFuncionais` e `ativa: false` marca opção aposentada (exibir, não oferecer). `campoComplemento` é o nome da
 propriedade de texto livre que acompanha o campo.
+
+Desde a #256, o catálogo traz também `achadosPorVista: [{vista, opcoes: [{valor, rotulo, ativa}]}]`, um grupo por vista
+na ordem `FRENTE`, `COSTAS`, `LADO_DIREITO`, `LADO_ESQUERDO`: são os valores aceitos em `achados` da
+[análise postural](#análises-posturais-simetrógrafo-virtual).
 
 Os DTOs de criação, edição e resposta de `/anamneses`, `/avaliacoes-fisioterapeuticas` e `/reavaliacoes` ganharam os
 campos estruturados, todos opcionais e sem alterar os campos de texto existentes:
@@ -567,7 +571,7 @@ Especificação funcional completa em [`simetrografo-virtual.md`](simetrografo-v
 | `GET` | `/avaliacoes-posturais/paciente/{pacienteId}` | Listar todas as análises ativas do paciente (soltas, de avaliações e de reavaliações), da mais recente à mais antiga |
 | `GET` | `/avaliacoes-posturais/avaliacao-fisioterapeutica/{avaliacaoId}` | Listar análises ativas da avaliação |
 | `PATCH` | `/avaliacoes-posturais/{id}/vinculo` | Vincular, trocar ou remover o vínculo da análise com uma avaliação ou reavaliação |
-| `PUT` | `/avaliacoes-posturais/{id}` | Atualizar landmarks, linha de prumo, calibração e observações (apenas `RASCUNHO`) |
+| `PUT` | `/avaliacoes-posturais/{id}` | Atualizar landmarks, linha de prumo, calibração, observações e achados (apenas `RASCUNHO`) |
 | `PUT` | `/avaliacoes-posturais/{id}/foto` | Enviar/substituir a foto da análise (multipart, JPEG/PNG até 2 MB, apenas `RASCUNHO`) |
 | `GET` | `/avaliacoes-posturais/{id}/foto` | Recuperar o binário da foto da análise |
 | `PATCH` | `/avaliacoes-posturais/{id}/concluir` | Concluir análise (exige pontos obrigatórios completos e foto) |
@@ -576,6 +580,13 @@ Especificação funcional completa em [`simetrografo-virtual.md`](simetrografo-v
 `vista` aceita `FRENTE`, `COSTAS`, `LADO_DIREITO` ou `LADO_ESQUERDO`. A análise nasce em `RASCUNHO` e cada
 avaliação e cada reavaliação admite no máximo **uma análise ativa por vista** (duplicata retorna `409`); a análise
 solta não tem esse limite.
+
+### Achados por vista (#256)
+
+`POST` e `PUT` aceitam `achados`, uma lista opcional com os valores de `achadosPorVista` de `GET /avaliacoes/opcoes`
+para a vista da análise (ex.: `["ROTACAO_CERVICAL", "GENO_VALGO"]` numa análise `FRENTE`). A resposta sempre traz
+`achados` (vazia quando não há nada). Repetidos são descartados; no `PUT`, a lista ausente mantém a atual e a lista
+vazia limpa. Achado fora do catálogo ou de outra vista → `400`; na análise `CONCLUIDA` o `PUT` continua `422`.
 
 ### Paciente e vínculo
 
