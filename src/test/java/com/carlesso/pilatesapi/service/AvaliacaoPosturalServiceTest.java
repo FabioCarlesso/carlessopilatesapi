@@ -824,4 +824,92 @@ class AvaliacaoPosturalServiceTest {
                 ]
                 """;
     }
+
+    // --- Achados por vista (#256) ---
+
+    @Test
+    void criar_comAchadosDaVista_gravaSemRepetidosNaOrdemRecebida() {
+        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente(1L)));
+        devolverAnaliseSalva();
+
+        var response = service.criar(new AvaliacaoPosturalRequestDTO(
+                1L, null, null, VistaPostural.FRENTE, List.of("GENO_VALGO", "ROTACAO_CERVICAL", "GENO_VALGO")));
+
+        assertThat(response.achados()).containsExactly("GENO_VALGO", "ROTACAO_CERVICAL");
+    }
+
+    @Test
+    void criar_comAchadoDeOutraVista_deveLancarIllegalArgumentSemGravar() {
+        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente(1L)));
+
+        assertThatThrownBy(() -> service.criar(new AvaliacaoPosturalRequestDTO(
+                        1L, null, null, VistaPostural.FRENTE, List.of("ESCOLIOSE_LOMBAR"))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("ESCOLIOSE_LOMBAR")
+                .hasMessageContaining("FRENTE");
+        verify(avaliacaoPosturalRepository, never()).save(any());
+    }
+
+    @Test
+    void criar_semAchados_nasceComListaVazia() {
+        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente(1L)));
+        devolverAnaliseSalva();
+
+        var response = service.criar(new AvaliacaoPosturalRequestDTO(1L, null, null, VistaPostural.COSTAS));
+
+        assertThat(response.achados()).isEmpty();
+    }
+
+    @Test
+    void atualizar_comAchados_substituiEListaVaziaLimpa() {
+        AvaliacaoPostural analise = analise(VistaPostural.LADO_DIREITO, StatusAvaliacaoPostural.RASCUNHO);
+        analise.setAchados(List.of("PE_PLANO"));
+        when(avaliacaoPosturalRepository.findAtivaById(10L)).thenReturn(Optional.of(analise));
+        devolverAnaliseAtualizada();
+
+        var trocados = service.atualizar(
+                10L, new AvaliacaoPosturalUpdateDTO(null, null, null, null, null, List.of("GENO_FLEXO", "PE_CAVO")));
+        assertThat(trocados.achados()).containsExactly("GENO_FLEXO", "PE_CAVO");
+
+        var limpos = service.atualizar(10L, new AvaliacaoPosturalUpdateDTO(null, null, null, null, null, List.of()));
+        assertThat(limpos.achados()).isEmpty();
+    }
+
+    @Test
+    void atualizar_semAchados_mantemOsGravados() {
+        AvaliacaoPostural analise = analise(VistaPostural.COSTAS, StatusAvaliacaoPostural.RASCUNHO);
+        analise.setAchados(List.of("PE_VARO"));
+        when(avaliacaoPosturalRepository.findAtivaById(10L)).thenReturn(Optional.of(analise));
+        devolverAnaliseAtualizada();
+
+        var response = service.atualizar(10L, new AvaliacaoPosturalUpdateDTO(null, null, null, "Obs", null));
+
+        assertThat(response.achados()).containsExactly("PE_VARO");
+    }
+
+    @Test
+    void atualizar_comAchadoDeOutraVistaOuInvalido_deveLancarIllegalArgument() {
+        AvaliacaoPostural analise = analise(VistaPostural.LADO_ESQUERDO, StatusAvaliacaoPostural.RASCUNHO);
+        when(avaliacaoPosturalRepository.findAtivaById(10L)).thenReturn(Optional.of(analise));
+
+        assertThatThrownBy(() -> service.atualizar(
+                        10L, new AvaliacaoPosturalUpdateDTO(null, null, null, null, null, List.of("PE_ADUTO"))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("LADO_ESQUERDO");
+        assertThatThrownBy(() -> service.atualizar(
+                        10L, new AvaliacaoPosturalUpdateDTO(null, null, null, null, null, List.of("INEXISTENTE"))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("INEXISTENTE");
+        verify(avaliacaoPosturalRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void atualizar_achadosEmAnaliseConcluida_deveLancarBusinessException() {
+        AvaliacaoPostural analise = analise(VistaPostural.FRENTE, StatusAvaliacaoPostural.CONCLUIDA);
+        when(avaliacaoPosturalRepository.findAtivaById(10L)).thenReturn(Optional.of(analise));
+
+        assertThatThrownBy(() -> service.atualizar(
+                        10L, new AvaliacaoPosturalUpdateDTO(null, null, null, null, null, List.of("GENO_VARO"))))
+                .isInstanceOf(BusinessException.class);
+    }
 }

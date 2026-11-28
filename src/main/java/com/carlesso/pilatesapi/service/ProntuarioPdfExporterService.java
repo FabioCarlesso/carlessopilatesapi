@@ -2,6 +2,7 @@ package com.carlesso.pilatesapi.service;
 
 import com.carlesso.pilatesapi.entity.Anamnese;
 import com.carlesso.pilatesapi.entity.AvaliacaoFisioterapeutica;
+import com.carlesso.pilatesapi.entity.AvaliacaoPostural;
 import com.carlesso.pilatesapi.entity.Endereco;
 import com.carlesso.pilatesapi.entity.EvolucaoSessao;
 import com.carlesso.pilatesapi.entity.ExameFisicoOpcoes;
@@ -10,9 +11,11 @@ import com.carlesso.pilatesapi.entity.PlanoTratamento;
 import com.carlesso.pilatesapi.entity.Reavaliacao;
 import com.carlesso.pilatesapi.entity.SessaoPilates;
 import com.carlesso.pilatesapi.entity.TesteFuncionalRealizado;
+import com.carlesso.pilatesapi.entity.enums.AchadoPosturalVista;
 import com.carlesso.pilatesapi.entity.enums.CampoOpcoesAvaliacao;
 import com.carlesso.pilatesapi.entity.enums.OpcaoAvaliacao;
 import com.carlesso.pilatesapi.entity.enums.TipoSessao;
+import com.carlesso.pilatesapi.entity.enums.VistaPostural;
 import com.lowagie.text.Chunk;
 import com.lowagie.text.Document;
 import com.lowagie.text.DocumentException;
@@ -88,8 +91,24 @@ public class ProntuarioPdfExporterService {
             List<AvaliacaoFisioterapeutica> avaliacoes,
             List<PlanoTratamento> planos,
             List<Reavaliacao> reavaliacoes,
+            List<AvaliacaoPostural> analisesPosturais,
             List<EvolucaoSessao> evolucoes,
-            LocalDateTime geradoEm) {}
+            LocalDateTime geradoEm) {
+
+        /** Prontuário sem análises posturais — o formato anterior à #256. */
+        public Prontuario(
+                Paciente paciente,
+                LocalDate inicio,
+                LocalDate fim,
+                Anamnese anamnese,
+                List<AvaliacaoFisioterapeutica> avaliacoes,
+                List<PlanoTratamento> planos,
+                List<Reavaliacao> reavaliacoes,
+                List<EvolucaoSessao> evolucoes,
+                LocalDateTime geradoEm) {
+            this(paciente, inicio, fim, anamnese, avaliacoes, planos, reavaliacoes, List.of(), evolucoes, geradoEm);
+        }
+    }
 
     public byte[] exportarProntuario(Prontuario prontuario) {
         return gerar("Prontuário do paciente", prontuario.geradoEm(), document -> {
@@ -126,6 +145,14 @@ public class ProntuarioPdfExporterService {
             }
             for (Reavaliacao reavaliacao : prontuario.reavaliacoes()) {
                 reavaliacao(document, reavaliacao);
+            }
+
+            secao(document, "Análises posturais");
+            if (prontuario.analisesPosturais().isEmpty()) {
+                document.add(nota("Nenhuma análise postural concluída no período."));
+            }
+            for (AvaliacaoPostural analise : prontuario.analisesPosturais()) {
+                analisePostural(document, analise);
             }
 
             secao(document, "Evoluções");
@@ -334,6 +361,43 @@ public class ProntuarioPdfExporterService {
                         reavaliacao.getRegioesDor(),
                         reavaliacao.getRegioesDorComplemento()));
         exameFisico(document, reavaliacao.getExameFisicoOpcoes());
+    }
+
+    /** Análise postural concluída (#256): vista, achados da vista pelo rótulo e observações. */
+    private void analisePostural(Document document, AvaliacaoPostural analise) throws DocumentException {
+        String quando = analise.getDataCriacao() == null
+                ? ""
+                : " de " + data(analise.getDataCriacao().toLocalDate());
+        subtitulo(document, "Análise postural: " + rotuloVista(analise.getVista()) + quando);
+        campos(
+                document,
+                "Achados posturais: ",
+                achadosDaAnalise(analise.getAchados()),
+                "Observações: ",
+                analise.getObservacoes());
+    }
+
+    static String rotuloVista(VistaPostural vista) {
+        return switch (vista) {
+            case FRENTE -> "frente";
+            case COSTAS -> "costas";
+            case LADO_DIREITO -> "lado direito";
+            case LADO_ESQUERDO -> "lado esquerdo";
+        };
+    }
+
+    /** Rótulos dos achados na ordem gravada; valor fora do enum sai como gravado; {@code null} se não há nenhum. */
+    static String achadosDaAnalise(List<String> achados) {
+        if (achados == null || achados.isEmpty()) {
+            return null;
+        }
+        return achados.stream()
+                .map(valor -> Stream.of(AchadoPosturalVista.values())
+                        .filter(a -> a.name().equals(valor))
+                        .map(AchadoPosturalVista::getRotulo)
+                        .findFirst()
+                        .orElse(valor))
+                .collect(Collectors.joining(", "));
     }
 
     /**

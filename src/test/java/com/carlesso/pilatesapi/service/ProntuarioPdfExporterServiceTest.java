@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.carlesso.pilatesapi.entity.Anamnese;
 import com.carlesso.pilatesapi.entity.AvaliacaoFisioterapeutica;
+import com.carlesso.pilatesapi.entity.AvaliacaoPostural;
 import com.carlesso.pilatesapi.entity.EvolucaoSessao;
 import com.carlesso.pilatesapi.entity.Paciente;
 import com.carlesso.pilatesapi.entity.PlanoTratamento;
@@ -11,7 +12,9 @@ import com.carlesso.pilatesapi.entity.Reavaliacao;
 import com.carlesso.pilatesapi.entity.SessaoPilates;
 import com.carlesso.pilatesapi.entity.TesteFuncionalRealizado;
 import com.carlesso.pilatesapi.entity.enums.CampoOpcoesAvaliacao;
+import com.carlesso.pilatesapi.entity.enums.StatusAvaliacaoPostural;
 import com.carlesso.pilatesapi.entity.enums.TipoSessao;
+import com.carlesso.pilatesapi.entity.enums.VistaPostural;
 import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
 import java.time.LocalDate;
@@ -54,6 +57,7 @@ class ProntuarioPdfExporterServiceTest {
                 List.of(avaliacao()),
                 List.of(plano()),
                 List.of(reavaliacao()),
+                List.of(analisePostural()),
                 List.of(
                         evolucao(LocalDate.of(2026, 3, 10), "Paula Mendes", "350544-F", "Ponte e alongamento"),
                         evolucao(LocalDate.of(2026, 3, 17), "Paula Mendes", "350544-F", "Mobilidade de quadril")),
@@ -74,6 +78,9 @@ class ProntuarioPdfExporterServiceTest {
                 .contains("Diagnóstico fisioterapêutico: Lombalgia mecânica")
                 .contains("Fortalecer core")
                 .contains("Reavaliação de 01/05/2026")
+                .contains("Análise postural: costas de 02/05/2026")
+                .contains("Achados posturais: Escoliose lombar, Rotação cervical, VALOR_ANTIGO")
+                .contains("Ombro D mais baixo")
                 .contains("Ponte e alongamento")
                 .contains("Fisioterapeuta: Paula Mendes — CREFITO nº 350544-F")
                 .contains("Página 1 de");
@@ -136,6 +143,7 @@ class ProntuarioPdfExporterServiceTest {
                 .contains("Nenhuma avaliação fisioterapêutica vigente no período.")
                 .contains("Nenhum plano de tratamento vigente no período.")
                 .contains("Nenhuma reavaliação no período.")
+                .contains("Nenhuma análise postural concluída no período.")
                 .contains("Nenhuma evolução registrada no período.");
     }
 
@@ -216,6 +224,17 @@ class ProntuarioPdfExporterServiceTest {
         plano.setDataInicio(LocalDate.of(2025, 12, 1));
         plano.setObjetivosTratamento("Fortalecer core");
         return plano;
+    }
+
+    /** Achado fora do enum (valor antigo) sai como gravado. */
+    private AvaliacaoPostural analisePostural() {
+        AvaliacaoPostural analise = new AvaliacaoPostural();
+        analise.setVista(VistaPostural.COSTAS);
+        analise.setStatus(StatusAvaliacaoPostural.CONCLUIDA);
+        analise.setAchados(List.of("ESCOLIOSE_LOMBAR", "ROTACAO_CERVICAL", "VALOR_ANTIGO"));
+        analise.setObservacoes("Ombro D mais baixo");
+        analise.setDataCriacao(LocalDateTime.of(2026, 5, 2, 9, 0));
+        return analise;
     }
 
     private Reavaliacao reavaliacao() {

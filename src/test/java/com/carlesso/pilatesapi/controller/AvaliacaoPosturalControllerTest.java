@@ -68,6 +68,7 @@ class AvaliacaoPosturalControllerTest {
                 null,
                 null,
                 "Elevação de ombro D compatível com queixa funcional.",
+                List.of("ROTACAO_CERVICAL", "GENO_VALGO"),
                 true,
                 List.of(
                         new LandmarkDTO(CodigoLandmark.OMBRO_ESQ, new BigDecimal("0.401"), new BigDecimal("0.232")),
@@ -91,6 +92,7 @@ class AvaliacaoPosturalControllerTest {
                 r.calibracaoCmPorUnidade(),
                 r.proporcaoImagem(),
                 r.observacoes(),
+                r.achados(),
                 r.temFoto(),
                 r.landmarks(),
                 r.metricas(),
