@@ -5,11 +5,13 @@ import com.carlesso.pilatesapi.dto.UserAlterarSenhaRequestDTO;
 import com.carlesso.pilatesapi.dto.UserRequestDTO;
 import com.carlesso.pilatesapi.dto.UserResponseDTO;
 import com.carlesso.pilatesapi.dto.UserUpdateDTO;
+import com.carlesso.pilatesapi.entity.Profissional;
 import com.carlesso.pilatesapi.entity.User;
 import com.carlesso.pilatesapi.entity.enums.Role;
 import com.carlesso.pilatesapi.exception.BusinessException;
 import com.carlesso.pilatesapi.exception.ConflictException;
 import com.carlesso.pilatesapi.exception.ResourceNotFoundException;
+import com.carlesso.pilatesapi.repository.ProfissionalRepository;
 import com.carlesso.pilatesapi.repository.UserRepository;
 import com.carlesso.pilatesapi.util.EmailNormalizer;
 import com.carlesso.pilatesapi.util.LogMasker;
@@ -19,6 +21,7 @@ import java.util.List;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -31,10 +34,13 @@ public class UserService {
     private static final Logger log = LoggerFactory.getLogger(UserService.class);
 
     private final UserRepository repository;
+    private final ProfissionalRepository profissionalRepository;
     private final PasswordEncoder passwordEncoder;
 
-    public UserService(UserRepository repository, PasswordEncoder passwordEncoder) {
+    public UserService(
+            UserRepository repository, ProfissionalRepository profissionalRepository, PasswordEncoder passwordEncoder) {
         this.repository = repository;
+        this.profissionalRepository = profissionalRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -52,8 +58,11 @@ public class UserService {
         user.setEmail(email);
         user.setPassword(passwordEncoder.encode(dto.password()));
         user.setRoles(dto.roles());
+        if (dto.profissionalId() != null) {
+            vincularProfissional(user, dto.profissionalId());
+        }
 
-        User salvo = repository.save(user);
+        User salvo = salvarComVinculo(user);
         log.info(
                 "Usuário criado: userId={}, email={}, roles={}",
                 salvo.getId(),
@@ -113,8 +122,29 @@ public class UserService {
             aplicarNovaSenha(user, dto.password());
         }
         if (dto.roles() != null) user.setRoles(dto.roles());
+        if (dto.profissionalId() != null) {
+            vincularProfissional(user, dto.profissionalId());
+        } else if (!user.hasRole(Role.PROFISSIONAL)) {
+            // Sem o papel PROFISSIONAL o vínculo não tem sentido: removido o papel, o vínculo sai junto.
+            user.setProfissional(null);
+        }
 
-        return UserResponseDTO.from(repository.saveAndFlush(user));
+        return UserResponseDTO.from(salvarComVinculo(user));
+    }
+
+    /**
+     * Define ({@code profissionalId} preenchido) ou remove ({@code null}) o profissional vinculado ao usuário (#255).
+     * O PUT é parcial e não distingue "ausente" de "remover"; por isso a remoção tem rota própria.
+     */
+    @Transactional
+    public UserResponseDTO definirProfissional(Long id, Long profissionalId) {
+        User user = encontrar(id);
+        if (profissionalId == null) {
+            user.setProfissional(null);
+        } else {
+            vincularProfissional(user, profissionalId);
+        }
+        return UserResponseDTO.from(salvarComVinculo(user));
     }
 
     @Transactional
@@ -175,6 +205,40 @@ public class UserService {
         user.setAtivo(true);
         repository.save(user);
         log.info("Usuário reativado: userId={}, por={}", user.getId(), LogMasker.email(currentEmail));
+    }
+
+    private void vincularProfissional(User user, Long profissionalId) {
+        if (!user.hasRole(Role.PROFISSIONAL)) {
+            throw new BusinessException("Só usuário com o papel PROFISSIONAL pode ser vinculado a um profissional");
+        }
+        Profissional atual = user.getProfissional();
+        if (atual != null && profissionalId.equals(atual.getId())) {
+            return;
+        }
+        Profissional profissional = profissionalRepository
+                .findById(profissionalId)
+                .orElseThrow(() -> new ResourceNotFoundException("Profissional não encontrado: " + profissionalId));
+        if (!profissional.isAtivo()) {
+            throw new BusinessException("Profissional inativo não pode ser vinculado a um usuário: " + profissionalId);
+        }
+        if (repository.existsByProfissionalIdAndIdNot(profissionalId, user.getId())) {
+            throw new ConflictException("Profissional já vinculado a outro usuário: " + profissionalId);
+        }
+        user.setProfissional(profissional);
+    }
+
+    // A unicidade parcial da V54 é a garantia final: dois vínculos simultâneos ao mesmo profissional passam pela
+    // checagem acima, e o segundo cai aqui. Outras violações (ex.: e-mail) seguem para o handler global.
+    private User salvarComVinculo(User user) {
+        try {
+            return repository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException e) {
+            String mensagem = e.getMostSpecificCause().getMessage();
+            if (mensagem != null && mensagem.contains("uk_users_profissional_id")) {
+                throw new ConflictException("Profissional já vinculado a outro usuário");
+            }
+            throw e;
+        }
     }
 
     private void validarRemocaoDeAdminAtivo(User user, String mensagem) {

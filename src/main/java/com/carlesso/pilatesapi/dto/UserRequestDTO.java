@@ -20,4 +20,9 @@ public record UserRequestDTO(
                                 @Schema(
                                         types = {"string"},
                                         allowableValues = {"ADMIN", "PROFISSIONAL", "RECEPCAO", "FINANCEIRO"}))
-                @NotEmpty(message = "informe ao menos um papel") Set<@NotNull(message = "papel não pode ser nulo") Role> roles) {}
+                @NotEmpty(message = "informe ao menos um papel") Set<@NotNull(message = "papel não pode ser nulo") Role> roles,
+        @Schema(
+                        description =
+                                "Profissional vinculado ao usuário (#255). Só para usuário com o papel PROFISSIONAL; ausente: sem vínculo",
+                        example = "7")
+                Long profissionalId) {}

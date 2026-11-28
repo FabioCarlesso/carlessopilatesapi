@@ -66,7 +66,7 @@ class UserControllerTest {
     private ObjectMapper mapper;
 
     private UserResponseDTO response() {
-        return new UserResponseDTO(1L, "João Silva", "joao@email.com", List.of(Role.RECEPCAO), true, null);
+        return new UserResponseDTO(1L, "João Silva", "joao@email.com", List.of(Role.RECEPCAO), true, null, null, null);
     }
 
     private Authentication adminAuth() {
@@ -81,7 +81,7 @@ class UserControllerTest {
 
     @Test
     void criar_deveRetornar201ComLocation() throws Exception {
-        var request = new UserRequestDTO("João Silva", "joao@email.com", "senha1234", Set.of(Role.RECEPCAO));
+        var request = new UserRequestDTO("João Silva", "joao@email.com", "senha1234", Set.of(Role.RECEPCAO), null);
         when(service.criar(any())).thenReturn(response());
 
         mvc.perform(post("/users").contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(request)))
@@ -95,7 +95,7 @@ class UserControllerTest {
 
     @Test
     void criar_comEmailDuplicado_deveRetornar409() throws Exception {
-        var request = new UserRequestDTO("João Silva", "joao@email.com", "senha1234", Set.of(Role.RECEPCAO));
+        var request = new UserRequestDTO("João Silva", "joao@email.com", "senha1234", Set.of(Role.RECEPCAO), null);
         when(service.criar(any())).thenThrow(new ConflictException("E-mail já cadastrado"));
 
         mvc.perform(post("/users").contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(request)))
@@ -149,8 +149,9 @@ class UserControllerTest {
 
     @Test
     void atualizar_comDadosValidos_deveRetornar200() throws Exception {
-        var dto = new UserUpdateDTO("Novo Nome", null, null, null, null);
-        var updated = new UserResponseDTO(1L, "Novo Nome", "joao@email.com", List.of(Role.RECEPCAO), true, null);
+        var dto = new UserUpdateDTO("Novo Nome", null, null, null, null, null);
+        var updated =
+                new UserResponseDTO(1L, "Novo Nome", "joao@email.com", List.of(Role.RECEPCAO), true, null, null, null);
         when(service.atualizar(eq(1L), any(), anyString())).thenReturn(updated);
 
         mvc.perform(put("/users/1")
@@ -163,7 +164,7 @@ class UserControllerTest {
 
     @Test
     void atualizar_adminAlterandoProprioRole_deveRetornar422() throws Exception {
-        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), null);
+        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), null, null);
         when(service.atualizar(eq(1L), any(), anyString()))
                 .thenThrow(new BusinessException("Não é possível alterar o próprio perfil de acesso"));
 
@@ -329,7 +330,7 @@ class UserControllerTest {
 
     @Test
     void atualizar_rebaixandoUltimoAdmin_deveRetornar422() throws Exception {
-        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), null);
+        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), null, null);
         when(service.atualizar(eq(2L), any(), anyString()))
                 .thenThrow(new BusinessException("Não é possível rebaixar o último administrador ativo"));
 

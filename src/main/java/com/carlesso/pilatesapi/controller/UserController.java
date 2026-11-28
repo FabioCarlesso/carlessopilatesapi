@@ -2,6 +2,7 @@ package com.carlesso.pilatesapi.controller;
 
 import com.carlesso.pilatesapi.dto.RoleResponseDTO;
 import com.carlesso.pilatesapi.dto.UserAlterarSenhaRequestDTO;
+import com.carlesso.pilatesapi.dto.UserProfissionalRequestDTO;
 import com.carlesso.pilatesapi.dto.UserRequestDTO;
 import com.carlesso.pilatesapi.dto.UserResponseDTO;
 import com.carlesso.pilatesapi.dto.UserUpdateDTO;
@@ -74,7 +75,19 @@ public class UserController {
 
     @Operation(
             summary = "Criar usuário",
-            description = "Requer role ADMIN. Cria um usuário com perfil USER ou ADMIN e nunca retorna a senha.")
+            description =
+                    "Requer role ADMIN. Cria um usuário com perfil USER ou ADMIN e nunca retorna a senha. `profissionalId` opcional vincula o usuário PROFISSIONAL ao cadastro de profissional (#255).")
+    @ApiResponses({
+        @ApiResponse(responseCode = "201", description = "Usuário criado"),
+        @ApiResponse(responseCode = "400", description = "Dados inválidos"),
+        @ApiResponse(responseCode = "404", description = "Profissional não encontrado"),
+        @ApiResponse(
+                responseCode = "409",
+                description = "E-mail já cadastrado ou profissional já vinculado a outro usuário"),
+        @ApiResponse(
+                responseCode = "422",
+                description = "Papel indisponível, vínculo sem o papel PROFISSIONAL ou profissional inativo")
+    })
     @PostMapping
     public ResponseEntity<UserResponseDTO> criar(
             @RequestBody @Valid UserRequestDTO dto, UriComponentsBuilder uriBuilder) {
@@ -118,18 +131,19 @@ public class UserController {
     @Operation(
             summary = "Atualizar usuário",
             description =
-                    "Requer role ADMIN. Atualiza nome, e-mail, senha e perfil de acesso USER ou ADMIN. Admin não pode alterar o próprio role nem rebaixar o último administrador ativo.")
+                    "Requer role ADMIN. Atualiza nome, e-mail, senha e perfil de acesso USER ou ADMIN. Admin não pode alterar o próprio role nem rebaixar o último administrador ativo. `profissionalId` vincula o usuário a um profissional (ausente: inalterado); remover o papel PROFISSIONAL remove o vínculo.")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Usuário atualizado com sucesso"),
         @ApiResponse(responseCode = "400", description = "Dados inválidos"),
-        @ApiResponse(responseCode = "404", description = "Usuário não encontrado"),
+        @ApiResponse(responseCode = "404", description = "Usuário ou profissional não encontrado"),
         @ApiResponse(
                 responseCode = "409",
                 description =
-                        "E-mail já cadastrado, ou registro alterado por outra operação simultânea (concurrent-modification)"),
+                        "E-mail já cadastrado, profissional já vinculado a outro usuário, ou registro alterado por outra operação simultânea (concurrent-modification)"),
         @ApiResponse(
                 responseCode = "422",
-                description = "Alteração do próprio perfil ou rebaixamento do último administrador ativo")
+                description =
+                        "Alteração do próprio perfil, rebaixamento do último administrador ativo, vínculo sem o papel PROFISSIONAL ou profissional inativo")
     })
     @PutMapping("/{id}")
     public ResponseEntity<UserResponseDTO> atualizar(
@@ -137,6 +151,24 @@ public class UserController {
             @RequestBody @Valid UserUpdateDTO dto,
             Authentication authentication) {
         return ResponseEntity.ok(service.atualizar(id, dto, authentication.getName()));
+    }
+
+    @Operation(
+            summary = "Definir ou remover o profissional vinculado",
+            description =
+                    "Requer role ADMIN. Vincula o usuário PROFISSIONAL a um cadastro de profissional (#255), ou remove o vínculo com `profissionalId: null`. Um profissional tem no máximo um usuário.")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "Vínculo atualizado"),
+        @ApiResponse(responseCode = "400", description = "Campo `profissionalId` ausente no corpo"),
+        @ApiResponse(responseCode = "404", description = "Usuário ou profissional não encontrado"),
+        @ApiResponse(responseCode = "409", description = "Profissional já vinculado a outro usuário"),
+        @ApiResponse(responseCode = "422", description = "Usuário sem o papel PROFISSIONAL ou profissional inativo")
+    })
+    @PatchMapping("/{id}/profissional")
+    public ResponseEntity<UserResponseDTO> definirProfissional(
+            @Parameter(description = "ID do usuário", required = true) @PathVariable Long id,
+            @RequestBody UserProfissionalRequestDTO dto) {
+        return ResponseEntity.ok(service.definirProfissional(id, dto.profissionalId()));
     }
 
     @Operation(

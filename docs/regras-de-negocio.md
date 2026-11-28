@@ -39,6 +39,16 @@ design; o comportamento por endpoint está em [`api.md`](api.md).
 - A listagem global `GET /pagamentos` (e o `HEAD` equivalente), a exportação dela em `GET /pagamentos/xlsx` e as rotas `/pagamentos/{id}/cobrancas/**` são restritas a `ADMIN` (`403` para os demais): são da gestão de inadimplência. O `POST /pagamentos` e as demais rotas de `/pagamentos/**` seguem a área de cobrança (`ADMIN`, `RECEPCAO`, `FINANCEIRO`)
 - `GET /dashboard/indicadores` e `GET /dashboard/aulas-por-profissional` são restritos a `ADMIN` (`403` para os demais): são gestão do negócio. `GET /dashboard/resumo` é da equipe toda, mas a `receitaMesAtual` só vem preenchida para `ADMIN` e `FINANCEIRO` (`null` para os demais): valor faturado é informação financeira
 
+### Vínculo com o profissional
+
+O usuário com o papel `PROFISSIONAL` pode ser vinculado ao cadastro de profissional dele (#255). É assim que o sistema sabe "qual profissional sou eu": o frontend abre a agenda já filtrada no `profissionalId` do `GET /users/me`.
+
+- Um profissional tem no máximo um usuário (índice único parcial da V54). Vincular um profissional que já tem usuário devolve `409`, inclusive na corrida entre dois vínculos simultâneos.
+- Só usuário com o papel `PROFISSIONAL` é vinculado; sem ele, `422`. Tirar o papel `PROFISSIONAL` num `PUT` remove o vínculo junto.
+- Só profissional ativo recebe vínculo novo (`422` para inativo). Inativar o profissional depois não desfaz o vínculo, e reenviar o mesmo profissional não revalida.
+- O `PUT /users/{id}` é parcial: `profissionalId` ausente mantém o vínculo. A remoção explícita é por `PATCH /users/{id}/profissional` com `profissionalId: null`, como no profissional padrão do paciente.
+- O vínculo não restringe o que o profissional vê: a agenda continua aberta a todos os profissionais pelo filtro.
+
 ## Recuperação de senha (esqueci minha senha)
 
 - `POST /auth/forgot-password` recebe `email` e sempre retorna `200` com resposta genérica, independentemente de o e-mail existir ou pertencer a um usuário ativo, para evitar enumeração de usuários
