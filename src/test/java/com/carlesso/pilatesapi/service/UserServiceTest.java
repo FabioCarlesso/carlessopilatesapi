@@ -15,11 +15,13 @@ import com.carlesso.pilatesapi.dto.UserAlterarSenhaRequestDTO;
 import com.carlesso.pilatesapi.dto.UserRequestDTO;
 import com.carlesso.pilatesapi.dto.UserResponseDTO;
 import com.carlesso.pilatesapi.dto.UserUpdateDTO;
+import com.carlesso.pilatesapi.entity.Profissional;
 import com.carlesso.pilatesapi.entity.User;
 import com.carlesso.pilatesapi.entity.enums.Role;
 import com.carlesso.pilatesapi.exception.BusinessException;
 import com.carlesso.pilatesapi.exception.ConflictException;
 import com.carlesso.pilatesapi.exception.ResourceNotFoundException;
+import com.carlesso.pilatesapi.repository.ProfissionalRepository;
 import com.carlesso.pilatesapi.repository.UserRepository;
 import java.util.Optional;
 import java.util.Set;
@@ -36,6 +38,9 @@ class UserServiceTest {
 
     @Mock
     private UserRepository repository;
+
+    @Mock
+    private ProfissionalRepository profissionalRepository;
 
     @Mock
     private PasswordEncoder passwordEncoder;
@@ -72,11 +77,11 @@ class UserServiceTest {
 
     @Test
     void criar_comEmailNovo_deveRetornarResponseDTO() {
-        var dto = new UserRequestDTO("Ana", "ana@email.com", "senha123", Set.of(Role.RECEPCAO));
+        var dto = new UserRequestDTO("Ana", "ana@email.com", "senha123", Set.of(Role.RECEPCAO), null);
         User saved = usuario(1L, "ana@email.com", Role.RECEPCAO);
         when(repository.existsByEmail("ana@email.com")).thenReturn(false);
         when(passwordEncoder.encode("senha123")).thenReturn("hash");
-        when(repository.save(any())).thenReturn(saved);
+        when(repository.saveAndFlush(any())).thenReturn(saved);
 
         UserResponseDTO response = service.criar(dto);
 
@@ -87,7 +92,7 @@ class UserServiceTest {
 
     @Test
     void criar_comEmailDuplicado_deveLancarConflictException() {
-        var dto = new UserRequestDTO("Ana", "ana@email.com", "senha123", Set.of(Role.RECEPCAO));
+        var dto = new UserRequestDTO("Ana", "ana@email.com", "senha123", Set.of(Role.RECEPCAO), null);
         when(repository.existsByEmail("ana@email.com")).thenReturn(true);
 
         assertThatThrownBy(() -> service.criar(dto))
@@ -97,11 +102,11 @@ class UserServiceTest {
 
     @Test
     void criar_deveNormalizarEmail() {
-        var dto = new UserRequestDTO("Ana", "ANA@EMAIL.COM", "senha123", Set.of(Role.RECEPCAO));
+        var dto = new UserRequestDTO("Ana", "ANA@EMAIL.COM", "senha123", Set.of(Role.RECEPCAO), null);
         User saved = usuario(1L, "ana@email.com", Role.RECEPCAO);
         when(repository.existsByEmail("ana@email.com")).thenReturn(false);
         when(passwordEncoder.encode(anyString())).thenReturn("hash");
-        when(repository.save(any())).thenReturn(saved);
+        when(repository.saveAndFlush(any())).thenReturn(saved);
 
         service.criar(dto);
 
@@ -128,7 +133,7 @@ class UserServiceTest {
     @Test
     void atualizar_comDadosValidos_deveRetornarResponseAtualizado() {
         User u = usuario(1L, "user@email.com", Role.RECEPCAO);
-        var dto = new UserUpdateDTO("Novo Nome", null, null, null, null);
+        var dto = new UserUpdateDTO("Novo Nome", null, null, null, null, null);
         when(repository.findById(1L)).thenReturn(Optional.of(u));
         when(repository.saveAndFlush(any())).thenReturn(u);
 
@@ -140,7 +145,7 @@ class UserServiceTest {
     @Test
     void atualizar_adminAlterandoProprioRole_deveLancarBusinessException() {
         User admin = usuario(1L, "admin@email.com", Role.ADMIN);
-        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), null);
+        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), null, null);
         when(repository.findById(1L)).thenReturn(Optional.of(admin));
 
         assertThatThrownBy(() -> service.atualizar(1L, dto, "admin@email.com"))
@@ -285,7 +290,7 @@ class UserServiceTest {
     @Test
     void atualizar_rebaixandoUltimoAdmin_deveLancarBusinessException() {
         User admin = usuario(2L, "admin2@email.com", Role.ADMIN);
-        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), null);
+        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), null, null);
         when(repository.findById(2L)).thenReturn(Optional.of(admin));
         when(repository.findActiveByRoleForUpdate(Role.ADMIN)).thenReturn(of(admin));
 
@@ -301,7 +306,7 @@ class UserServiceTest {
         // Continuar com FINANCEIRO não conta: o que importa é o ADMIN sair do conjunto.
         User admin = usuario(2L, "admin2@email.com", Role.ADMIN);
         admin.setRoles(Set.of(Role.ADMIN, Role.FINANCEIRO));
-        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.FINANCEIRO), null);
+        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.FINANCEIRO), null, null);
         when(repository.findById(2L)).thenReturn(Optional.of(admin));
         when(repository.findActiveByRoleForUpdate(Role.ADMIN)).thenReturn(of(admin));
 
@@ -313,7 +318,7 @@ class UserServiceTest {
     @Test
     void atualizar_acrescentandoPapelAoUltimoAdmin_naoDeveValidarRebaixamento() {
         User admin = usuario(2L, "admin2@email.com", Role.ADMIN);
-        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.ADMIN, Role.PROFISSIONAL), null);
+        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.ADMIN, Role.PROFISSIONAL), null, null);
         when(repository.findById(2L)).thenReturn(Optional.of(admin));
         when(repository.saveAndFlush(any())).thenReturn(admin);
 
@@ -326,7 +331,7 @@ class UserServiceTest {
     @Test
     void atualizar_comPapelReservado_deveLancarBusinessException() {
         User user = usuario(2L, "user@email.com", Role.RECEPCAO);
-        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO, Role.PACIENTE), null);
+        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO, Role.PACIENTE), null, null);
         when(repository.findById(2L)).thenReturn(Optional.of(user));
 
         assertThatThrownBy(() -> service.atualizar(2L, dto, "admin@email.com"))
@@ -337,7 +342,7 @@ class UserServiceTest {
 
     @Test
     void criar_comPapelReservado_deveLancarBusinessException() {
-        var dto = new UserRequestDTO("Paciente", "paciente@email.com", "senha123", Set.of(Role.PACIENTE));
+        var dto = new UserRequestDTO("Paciente", "paciente@email.com", "senha123", Set.of(Role.PACIENTE), null);
         when(repository.existsByEmail("paciente@email.com")).thenReturn(false);
 
         assertThatThrownBy(() -> service.criar(dto))
@@ -350,7 +355,7 @@ class UserServiceTest {
     void atualizar_rebaixandoAdminComOutroAdminAtivo_deveAtualizar() {
         User admin = usuario(2L, "admin2@email.com", Role.ADMIN);
         User outroAdmin = usuario(3L, "admin3@email.com", Role.ADMIN);
-        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), null);
+        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), null, null);
         when(repository.findById(2L)).thenReturn(Optional.of(admin));
         when(repository.findActiveByRoleForUpdate(Role.ADMIN)).thenReturn(of(admin, outroAdmin));
         when(repository.saveAndFlush(any())).thenReturn(admin);
@@ -456,7 +461,7 @@ class UserServiceTest {
     void atualizar_rebaixandoAdminInativo_deveAtualizarSemValidarUltimoAdminAtivo() {
         User admin = usuario(2L, "admin2@email.com", Role.ADMIN);
         admin.setAtivo(false);
-        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), null);
+        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), null, null);
         when(repository.findById(2L)).thenReturn(Optional.of(admin));
         when(repository.saveAndFlush(any())).thenReturn(admin);
 
@@ -465,5 +470,134 @@ class UserServiceTest {
         assertThat(response).isNotNull();
         verify(repository, never()).findActiveByRoleForUpdate(Role.ADMIN);
         verify(repository).saveAndFlush(any());
+    }
+
+    // ---- Vínculo com o profissional (#255) ----------------------------------
+
+    private Profissional profissional(Long id, boolean ativo) {
+        Profissional profissional = new Profissional();
+        profissional.setId(id);
+        profissional.setNome("Camila");
+        profissional.setAtivo(ativo);
+        return profissional;
+    }
+
+    @Test
+    void criar_comProfissionalId_deveVincularEDevolverNoDTO() {
+        var dto = new UserRequestDTO("Camila", "camila@email.com", "senha123", Set.of(Role.PROFISSIONAL), 7L);
+        when(repository.existsByEmail("camila@email.com")).thenReturn(false);
+        when(passwordEncoder.encode("senha123")).thenReturn("hash");
+        when(profissionalRepository.findById(7L)).thenReturn(Optional.of(profissional(7L, true)));
+        when(repository.existsByProfissionalIdAndIdNot(7L, null)).thenReturn(false);
+        when(repository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        UserResponseDTO response = service.criar(dto);
+
+        assertThat(response.profissionalId()).isEqualTo(7L);
+        assertThat(response.profissionalNome()).isEqualTo("Camila");
+    }
+
+    @Test
+    void criar_comProfissionalIdSemPapelProfissional_deveLancarBusinessException() {
+        var dto = new UserRequestDTO("Ana", "ana@email.com", "senha123", Set.of(Role.RECEPCAO), 7L);
+        when(repository.existsByEmail("ana@email.com")).thenReturn(false);
+        when(passwordEncoder.encode("senha123")).thenReturn("hash");
+
+        assertThatThrownBy(() -> service.criar(dto))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("PROFISSIONAL");
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void definirProfissional_inexistente_deveLancarResourceNotFoundException() {
+        User u = usuario(1L, "camila@email.com", Role.PROFISSIONAL);
+        when(repository.findById(1L)).thenReturn(Optional.of(u));
+        when(profissionalRepository.findById(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.definirProfissional(1L, 99L)).isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void definirProfissional_inativo_deveLancarBusinessException() {
+        User u = usuario(1L, "camila@email.com", Role.PROFISSIONAL);
+        when(repository.findById(1L)).thenReturn(Optional.of(u));
+        when(profissionalRepository.findById(7L)).thenReturn(Optional.of(profissional(7L, false)));
+
+        assertThatThrownBy(() -> service.definirProfissional(1L, 7L))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("inativo");
+    }
+
+    @Test
+    void definirProfissional_jaVinculadoAOutroUsuario_deveLancarConflictException() {
+        User u = usuario(1L, "camila@email.com", Role.PROFISSIONAL);
+        when(repository.findById(1L)).thenReturn(Optional.of(u));
+        when(profissionalRepository.findById(7L)).thenReturn(Optional.of(profissional(7L, true)));
+        when(repository.existsByProfissionalIdAndIdNot(7L, 1L)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.definirProfissional(1L, 7L)).isInstanceOf(ConflictException.class);
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void definirProfissional_null_deveRemoverOVinculo() {
+        User u = usuario(1L, "camila@email.com", Role.PROFISSIONAL);
+        u.setProfissional(profissional(7L, true));
+        when(repository.findById(1L)).thenReturn(Optional.of(u));
+        when(repository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        UserResponseDTO response = service.definirProfissional(1L, null);
+
+        assertThat(response.profissionalId()).isNull();
+        assertThat(response.profissionalNome()).isNull();
+    }
+
+    @Test
+    void definirProfissional_mesmoProfissional_naoConsultaNemRevalida() {
+        User u = usuario(1L, "camila@email.com", Role.PROFISSIONAL);
+        u.setProfissional(profissional(7L, false));
+        when(repository.findById(1L)).thenReturn(Optional.of(u));
+        when(repository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        UserResponseDTO response = service.definirProfissional(1L, 7L);
+
+        assertThat(response.profissionalId()).isEqualTo(7L);
+        verify(profissionalRepository, never()).findById(anyLong());
+    }
+
+    @Test
+    void atualizar_removendoPapelProfissional_deveRemoverOVinculo() {
+        User u = usuario(1L, "camila@email.com", Role.PROFISSIONAL);
+        u.setProfissional(profissional(7L, true));
+        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), null, null);
+        when(repository.findById(1L)).thenReturn(Optional.of(u));
+        when(repository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        UserResponseDTO response = service.atualizar(1L, dto, "admin@email.com");
+
+        assertThat(response.profissionalId()).isNull();
+    }
+
+    @Test
+    void atualizar_semProfissionalId_deveManterOVinculo() {
+        User u = usuario(1L, "camila@email.com", Role.PROFISSIONAL);
+        u.setProfissional(profissional(7L, true));
+        var dto = new UserUpdateDTO("Camila N.", null, null, null, null, null);
+        when(repository.findById(1L)).thenReturn(Optional.of(u));
+        when(repository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        UserResponseDTO response = service.atualizar(1L, dto, "admin@email.com");
+
+        assertThat(response.profissionalId()).isEqualTo(7L);
+    }
+
+    @Test
+    void atualizar_comProfissionalIdEPapelRemovido_deveLancarBusinessException() {
+        User u = usuario(1L, "camila@email.com", Role.PROFISSIONAL);
+        var dto = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), 7L, null);
+        when(repository.findById(1L)).thenReturn(Optional.of(u));
+
+        assertThatThrownBy(() -> service.atualizar(1L, dto, "admin@email.com")).isInstanceOf(BusinessException.class);
     }
 }

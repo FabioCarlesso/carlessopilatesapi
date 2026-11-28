@@ -12,6 +12,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.util.Collection;
@@ -56,6 +57,14 @@ public class User implements UserDetails {
 
     @Column(name = "token_version", nullable = false)
     private long tokenVersion = 0;
+
+    /**
+     * Cadastro de profissional do usuário {@code PROFISSIONAL} (#255); no máximo um usuário por profissional (V54).
+     * EAGER porque o {@code UserResponseDTO} o lê também fora de transação de serviço (refresh do token).
+     */
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "profissional_id")
+    private Profissional profissional;
 
     public Long getVersion() {
         return version;
@@ -118,6 +127,14 @@ public class User implements UserDetails {
 
     public void setTokenVersion(long tokenVersion) {
         this.tokenVersion = tokenVersion;
+    }
+
+    public Profissional getProfissional() {
+        return profissional;
+    }
+
+    public void setProfissional(Profissional profissional) {
+        this.profissional = profissional;
     }
 
     public void incrementarTokenVersion() {

@@ -39,6 +39,16 @@ design; o comportamento por endpoint está em [`api.md`](api.md).
 - A listagem global `GET /pagamentos` (e o `HEAD` equivalente), a exportação dela em `GET /pagamentos/xlsx` e as rotas `/pagamentos/{id}/cobrancas/**` são restritas a `ADMIN` (`403` para os demais): são da gestão de inadimplência. O `POST /pagamentos` e as demais rotas de `/pagamentos/**` seguem a área de cobrança (`ADMIN`, `RECEPCAO`, `FINANCEIRO`)
 - `GET /dashboard/indicadores` e `GET /dashboard/aulas-por-profissional` são restritos a `ADMIN` (`403` para os demais): são gestão do negócio. `GET /dashboard/resumo` é da equipe toda, mas a `receitaMesAtual` só vem preenchida para `ADMIN` e `FINANCEIRO` (`null` para os demais): valor faturado é informação financeira
 
+### Vínculo com o profissional
+
+O usuário com o papel `PROFISSIONAL` pode ser vinculado ao cadastro de profissional dele (#255). É assim que o sistema sabe "qual profissional sou eu": o frontend abre a agenda já filtrada no `profissionalId` do `GET /users/me`.
+
+- Um profissional tem no máximo um usuário (índice único parcial da V54). Vincular um profissional que já tem usuário devolve `409`, inclusive na corrida entre dois vínculos simultâneos.
+- Só usuário com o papel `PROFISSIONAL` é vinculado; sem ele, `422`. Tirar o papel `PROFISSIONAL` num `PUT` remove o vínculo junto.
+- Só profissional ativo recebe vínculo novo (`422` para inativo). Inativar o profissional depois não desfaz o vínculo, e reenviar o mesmo profissional não revalida.
+- O `PUT /users/{id}` é parcial: `profissionalId` ausente mantém o vínculo. A remoção explícita é por `PATCH /users/{id}/profissional` com `profissionalId: null`, como no profissional padrão do paciente.
+- O vínculo não restringe o que o profissional vê: a agenda continua aberta a todos os profissionais pelo filtro.
+
 ## Recuperação de senha (esqueci minha senha)
 
 - `POST /auth/forgot-password` recebe `email` e sempre retorna `200` com resposta genérica, independentemente de o e-mail existir ou pertencer a um usuário ativo, para evitar enumeração de usuários
@@ -432,6 +442,14 @@ frontend monte os seletores sem duplicar as listas. Cada campo tem um complement
 - O vínculo pode ser definido, trocado ou removido depois (`PATCH /avaliacoes-posturais/{id}/vinculo`), com as mesmas validações. Vale também para a análise concluída e para paciente inativo: a foto, os pontos e as métricas não mudam, só o registro a que a análise pertence
 - A listagem do paciente traz todas as análises ativas — soltas, de avaliações e de reavaliações —, da mais recente à mais antiga pela data de criação; canceladas ficam de fora
 - As análises anteriores à #247 foram atribuídas ao paciente da avaliação em que nasceram (migration `V51`)
+- **Achados por vista (#256)**: a análise guarda os achados posturais observados na vista dela, de uma lista própria (`AchadoPosturalVista`), separada dos achados da avaliação fisioterapêutica e da reavaliação (`achadosPosturais`, que não mudam). Um achado comum a mais de uma vista (ex.: rotação cervical, na frente e nas costas) é um valor só. Achado de outra vista ou fora da lista → `400`; repetidos são descartados; no `PUT`, a lista ausente mantém a atual e a vazia limpa. Só a análise em `RASCUNHO` muda os achados. A lista segue a regra de evolução das [opções pré-definidas](#opções-pré-definidas-anamnese-avaliação-e-reavaliação) (nunca apagar; aposentar com `ativa: false`). Lista da 1ª versão, a validar com a clínica:
+
+| Vista | Achados (valor — rótulo) |
+|---|---|
+| `FRENTE` | `ROTACAO_CERVICAL` Rotação cervical, `INCLINACAO_CERVICAL` Inclinação cervical, `ROTACAO_DE_PUNHO` Rotação de punho, `DESALINHAMENTO_DE_QUADRIL` Desalinhamento de quadril, `DESALINHAMENTO_DOS_OMBROS` Desalinhamento dos ombros, `TRIANGULO_DE_TALES_ASSIMETRICO` Triângulo de Tales assimétrico, `PE_ABDUTO` Pé abduto, `PE_ADUTO` Pé aduto, `GENO_VALGO` Geno valgo, `GENO_VARO` Geno varo |
+| `COSTAS` | `ROTACAO_CERVICAL`, `INCLINACAO_CERVICAL`, `ESCOLIOSE_CERVICAL` Escoliose cervical, `ESCOLIOSE_TORACICA` Escoliose torácica, `ESCOLIOSE_LOMBAR` Escoliose lombar, `PE_VALGO` Pé valgo, `PE_VARO` Pé varo, `ENCURTAMENTO_DE_TRAPEZIO` Encurtamento de trapézio, `PROTRACAO_ESCAPULAR` Protração escapular, `RETRACAO_ESCAPULAR` Retração escapular, `DEPRESSAO_ESCAPULAR` Depressão escapular |
+| `LADO_DIREITO`, `LADO_ESQUERDO` | `RETIFICACAO_CERVICAL` Retificação cervical, `HIPERLORDOSE_CERVICAL` Hiperlordose cervical, `HIPERCIFOSE_TORACICA` Hipercifose torácica, `HIPERLORDOSE_LOMBAR` Hiperlordose lombar, `GENO_FLEXO` Geno flexo, `GENO_RECURVADO` Geno recurvado, `ANTEVERSAO_DE_QUADRIL` Anteversão de quadril, `RETROVERSAO_DE_QUADRIL` Retroversão de quadril, `PE_PLANO` Pé plano, `PE_CAVO` Pé cavo, `PE_CALCANEO` Pé calcâneo, `PE_EQUINO` Pé equino, `PROTRUSAO_ABDOMINAL` Protrusão abdominal, `ROTACAO_INTERNA_DE_OMBROS` Rotação interna de ombros (RIO) |
+
 - Ciclo de vida, landmarks, foto e métricas: ver [`api.md`](api.md#análises-posturais-simetrógrafo-virtual) e [`simetrografo-virtual.md`](simetrografo-virtual.md)
 
 ## Pontos de dor (mapa corporal)
@@ -459,7 +477,7 @@ A fiscalização do CREFITO-8 pede o prontuário com as evoluções e a identifi
 
 Como o sistema atende:
 
-- **Exportação em PDF** (`GET /pacientes/{id}/prontuario/pdf`, e `GET /evolucoes-sessao/{id}/pdf` para uma evolução avulsa), só para os papéis clínicos (`ADMIN`, `PROFISSIONAL`). O PDF traz cabeçalho com o estúdio e a data de geração (fuso do estúdio), identificação do paciente (nome, nascimento, CPF, telefone, e-mail e endereço), anamnese, avaliações (com o diagnóstico), planos de tratamento, reavaliações e evoluções em ordem cronológica, e "Página X de Y" no rodapé
+- **Exportação em PDF** (`GET /pacientes/{id}/prontuario/pdf`, e `GET /evolucoes-sessao/{id}/pdf` para uma evolução avulsa), só para os papéis clínicos (`ADMIN`, `PROFISSIONAL`). O PDF traz cabeçalho com o estúdio e a data de geração (fuso do estúdio), identificação do paciente (nome, nascimento, CPF, telefone, e-mail e endereço), anamnese, avaliações (com o diagnóstico), planos de tratamento, reavaliações, análises posturais concluídas e evoluções em ordem cronológica, e "Página X de Y" no rodapé
 - **Assinatura de cada evolução**: logo após o conteúdo, a linha "Fisioterapeuta: _nome completo_ — CREFITO nº _número_", tirada do snapshot gravado na evolução (vale quem atendeu e o número que tinha no dia, não o cadastro atual). Evolução anterior à exigência do CREFITO sai com "CREFITO não informado"; sessão sem profissional, com "Fisioterapeuta: não informado"
 - **Decidido (2026-11-26)**: o PDF com nome completo e CREFITO em cada registro basta para a fiscalização — **sem assinatura digital certificada** (ICP-Brasil)
 - **Período** (`inicio`/`fim`, ambos opcionais e inclusivos; `inicio > fim` → `400`; sem nenhum, o prontuário completo):
@@ -467,7 +485,8 @@ Como o sistema atende:
   - reavaliações pela `dataReavaliacao`;
   - anamnese sempre entra: é uma por paciente e é a base do prontuário, sem data de vigência;
   - avaliação fisioterapêutica **vigente** = a última feita antes do `inicio` (ainda valia quando o período começou) mais as feitas dentro do período;
-  - plano de tratamento **vigente** = plano não excluído cuja vigência (`dataInicio` até `dataFimPrevista`, aberta quando nula) cruza o período
+  - plano de tratamento **vigente** = plano não excluído cuja vigência (`dataInicio` até `dataFimPrevista`, aberta quando nula) cruza o período;
+  - análise postural (#256): as **concluídas** e ativas, pela data de criação. Saem na seção "Análises posturais", com a vista, os achados pelo rótulo e as observações; o rascunho fica de fora, porque a marcação ainda pode mudar
 - **Opções pré-definidas (#248)**: a anamnese, a avaliação e a reavaliação saem também com os campos estruturados, pelos rótulos do catálogo (ex.: "Hiperlordose lombar", "Schober (positivo)") e com o complemento livre; campo vazio não sai, e um valor que saiu do catálogo aparece como foi gravado
 - **Rastreio da exportação**: não há tabela de auditoria de ações, então cada exportação gera um log `INFO` (`Prontuário exportado` / `Evolução exportada`) com paciente, período, número de evoluções e o e-mail mascarado de quem exportou — ver [logging](operacao.md#logging-estruturado-e-correlation-id)
 - **Guarda — decidido (2026-11-26)**: o prontuário é mantido **pelo maior tempo possível**. Não há descarte nem exclusão automática de evoluções, avaliações, reavaliações, planos ou sessões por tempo — nenhum scheduler apaga dado clínico, e um processo desse tipo não deve ser criado. As exclusões que existem são ações manuais (ex.: excluir a sessão leva a evolução junto; o plano de tratamento é inativado, não apagado)

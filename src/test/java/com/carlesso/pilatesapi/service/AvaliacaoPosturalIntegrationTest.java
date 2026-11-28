@@ -11,6 +11,7 @@ import com.carlesso.pilatesapi.entity.AvaliacaoFisioterapeutica;
 import com.carlesso.pilatesapi.entity.AvaliacaoPostural;
 import com.carlesso.pilatesapi.entity.Paciente;
 import com.carlesso.pilatesapi.entity.Reavaliacao;
+import com.carlesso.pilatesapi.entity.enums.StatusAvaliacaoPostural;
 import com.carlesso.pilatesapi.entity.enums.VistaPostural;
 import com.carlesso.pilatesapi.exception.BusinessException;
 import com.carlesso.pilatesapi.exception.ConflictException;
@@ -25,6 +26,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -256,6 +258,50 @@ class AvaliacaoPosturalIntegrationTest extends PostgresTestcontainerSupport {
             int inicio = sql.indexOf("UPDATE avaliacoes_posturais");
             return sql.substring(inicio, sql.indexOf(';', inicio)).trim();
         }
+    }
+
+    @Test
+    void achados_saoGravadosNoTextArrayEReaparecemAoReler() {
+        AvaliacaoPosturalResponseDTO criada = service.criar(new AvaliacaoPosturalRequestDTO(
+                ana.getId(), null, null, VistaPostural.COSTAS, List.of("ESCOLIOSE_LOMBAR", "PE_VARO")));
+        entityManager.flush();
+        limpar();
+
+        assertThat(analiseRepository.findAtivaById(criada.id()).orElseThrow().getAchados())
+                .containsExactly("ESCOLIOSE_LOMBAR", "PE_VARO");
+        assertThat(service.buscarPorId(criada.id()).achados()).containsExactly("ESCOLIOSE_LOMBAR", "PE_VARO");
+    }
+
+    @Test
+    void findConcluidasDoPacienteNoPeriodo_trazSoAsConcluidasDoPacienteNoPeriodo() {
+        Long concluida = service.criar(new AvaliacaoPosturalRequestDTO(
+                        ana.getId(), null, null, VistaPostural.FRENTE, List.of("GENO_VALGO")))
+                .id();
+        criar(ana, null, null, VistaPostural.COSTAS); // rascunho: fica de fora
+        Long doBruno = criar(bruno, null, null, VistaPostural.FRENTE).id();
+        entityManager.flush();
+        for (Long id : List.of(concluida, doBruno)) {
+            AvaliacaoPostural analise = analiseRepository.findById(id).orElseThrow();
+            analise.setStatus(StatusAvaliacaoPostural.CONCLUIDA);
+        }
+        entityManager.flush();
+        limpar();
+        LocalDate hoje = analiseRepository
+                .findById(concluida)
+                .orElseThrow()
+                .getDataCriacao()
+                .toLocalDate();
+
+        assertThat(analiseRepository.findConcluidasDoPacienteNoPeriodo(ana.getId(), hoje, hoje))
+                .extracting(AvaliacaoPostural::getId)
+                .containsExactly(concluida);
+        assertThat(analiseRepository.findConcluidasDoPacienteNoPeriodo(
+                        ana.getId(), ProntuarioService.INICIO_ABERTO, ProntuarioService.FIM_ABERTO))
+                .extracting(AvaliacaoPostural::getId)
+                .containsExactly(concluida);
+        assertThat(analiseRepository.findConcluidasDoPacienteNoPeriodo(
+                        ana.getId(), hoje.plusDays(1), ProntuarioService.FIM_ABERTO))
+                .isEmpty();
     }
 
     private AvaliacaoPosturalResponseDTO criar(

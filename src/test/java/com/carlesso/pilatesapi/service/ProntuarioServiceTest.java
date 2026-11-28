@@ -13,6 +13,7 @@ import com.carlesso.pilatesapi.entity.AvaliacaoFisioterapeutica;
 import com.carlesso.pilatesapi.entity.Paciente;
 import com.carlesso.pilatesapi.repository.AnamneseRepository;
 import com.carlesso.pilatesapi.repository.AvaliacaoFisioterapeuticaRepository;
+import com.carlesso.pilatesapi.repository.AvaliacaoPosturalRepository;
 import com.carlesso.pilatesapi.repository.EvolucaoSessaoRepository;
 import com.carlesso.pilatesapi.repository.PacienteRepository;
 import com.carlesso.pilatesapi.repository.PlanoTratamentoRepository;
@@ -35,6 +36,7 @@ class ProntuarioServiceTest {
             mock(AvaliacaoFisioterapeuticaRepository.class);
     private final PlanoTratamentoRepository planoRepository = mock(PlanoTratamentoRepository.class);
     private final ReavaliacaoRepository reavaliacaoRepository = mock(ReavaliacaoRepository.class);
+    private final AvaliacaoPosturalRepository analisePosturalRepository = mock(AvaliacaoPosturalRepository.class);
     private final EvolucaoSessaoRepository evolucaoRepository = mock(EvolucaoSessaoRepository.class);
     private final ProntuarioPdfExporterService exporter = mock(ProntuarioPdfExporterService.class);
 
@@ -44,6 +46,7 @@ class ProntuarioServiceTest {
             avaliacaoRepository,
             planoRepository,
             reavaliacaoRepository,
+            analisePosturalRepository,
             evolucaoRepository,
             exporter,
             () -> Optional.of("paula@email.com"),
@@ -71,6 +74,9 @@ class ProntuarioServiceTest {
         assertThat(arquivo.nomeArquivo()).isEqualTo("prontuario-ana-silva-completo.pdf");
         verify(evolucaoRepository)
                 .findProntuario(eq(1L), eq(ProntuarioService.INICIO_ABERTO), eq(ProntuarioService.FIM_ABERTO));
+        verify(analisePosturalRepository)
+                .findConcluidasDoPacienteNoPeriodo(
+                        eq(1L), eq(ProntuarioService.INICIO_ABERTO), eq(ProntuarioService.FIM_ABERTO));
         var captor = ArgumentCaptor.forClass(ProntuarioPdfExporterService.Prontuario.class);
         verify(exporter).exportarProntuario(captor.capture());
         assertThat(captor.getValue().inicio()).isNull();

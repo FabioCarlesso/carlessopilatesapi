@@ -3,6 +3,7 @@ package com.carlesso.pilatesapi.dto;
 import com.carlesso.pilatesapi.entity.enums.VistaPostural;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
+import java.util.List;
 
 /**
  * Criação de análise postural. O paciente é obrigatório; a avaliação fisioterapêutica e a reavaliação são opcionais e
@@ -20,4 +21,16 @@ public record AvaliacaoPosturalRequestDTO(
         @Schema(description = "ID da avaliação fisioterapêutica do mesmo paciente (opcional)", example = "1")
                 Long avaliacaoFisioterapeuticaId,
         @Schema(description = "ID da reavaliação do mesmo paciente (opcional)", example = "3") Long reavaliacaoId,
-        @Schema(description = "Vista da foto analisada", example = "FRENTE") @NotNull VistaPostural vista) {}
+        @Schema(description = "Vista da foto analisada", example = "FRENTE") @NotNull VistaPostural vista,
+        @Schema(
+                        description =
+                                "Achados posturais da vista (valores de GET /avaliacoes/opcoes, em achadosPorVista); repetidos são descartados. Achado de outra vista → 400",
+                        example = "[\"ROTACAO_CERVICAL\", \"GENO_VALGO\"]")
+                List<String> achados) {
+
+    /** Criação sem achados — o formato anterior à #256. */
+    public AvaliacaoPosturalRequestDTO(
+            Long pacienteId, Long avaliacaoFisioterapeuticaId, Long reavaliacaoId, VistaPostural vista) {
+        this(pacienteId, avaliacaoFisioterapeuticaId, reavaliacaoId, vista, null);
+    }
+}

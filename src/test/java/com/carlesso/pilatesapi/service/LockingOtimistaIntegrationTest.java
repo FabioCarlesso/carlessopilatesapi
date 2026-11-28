@@ -136,11 +136,13 @@ class LockingOtimistaIntegrationTest extends PostgresTestcontainerSupport {
         User user = userRepository.save(usuario());
         usuariosCriados.add(user.getId());
         var atualizado = userService.atualizar(
-                user.getId(), new UserUpdateDTO("Nome Novo", null, null, null, 0L), "operador@email.com");
+                user.getId(), new UserUpdateDTO("Nome Novo", null, null, null, null, 0L), "operador@email.com");
         assertThat(atualizado.version()).isEqualTo(1L);
 
         assertThatThrownBy(() -> userService.atualizar(
-                        user.getId(), new UserUpdateDTO("Outro Nome", null, null, null, 0L), "operador@email.com"))
+                        user.getId(),
+                        new UserUpdateDTO("Outro Nome", null, null, null, null, 0L),
+                        "operador@email.com"))
                 .isInstanceOf(OptimisticLockingFailureException.class);
     }
 

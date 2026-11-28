@@ -4,6 +4,8 @@ import com.carlesso.pilatesapi.entity.enums.StatusAvaliacaoPostural;
 import com.carlesso.pilatesapi.entity.enums.VistaPostural;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -67,6 +69,11 @@ public class AvaliacaoPostural extends EntidadeAuditavel {
 
     @Column(columnDefinition = "TEXT")
     private String observacoes;
+
+    /** Achados da vista da análise (#256): nomes de {@code AchadoPosturalVista}. */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "achados", nullable = false)
+    private List<String> achados = new ArrayList<>();
 
     @Column(nullable = false)
     private boolean ativo = true;
@@ -163,6 +170,14 @@ public class AvaliacaoPostural extends EntidadeAuditavel {
 
     public void setObservacoes(String observacoes) {
         this.observacoes = observacoes;
+    }
+
+    public List<String> getAchados() {
+        return achados == null ? List.of() : List.copyOf(achados);
+    }
+
+    public void setAchados(List<String> achados) {
+        this.achados = achados == null ? new ArrayList<>() : new ArrayList<>(achados);
     }
 
     public boolean isAtivo() {

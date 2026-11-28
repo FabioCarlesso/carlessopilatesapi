@@ -54,4 +54,24 @@ class OpcoesAvaliacaoControllerTest {
                 .andExpect(jsonPath("$.campos[?(@.campo == 'testesFuncionais')].opcoes[3].rotulo")
                         .value("Lasègue"));
     }
+
+    @Test
+    void catalogo_trazOsAchadosDaAnalisePosturalPorVista() throws Exception {
+        when(service.catalogo()).thenReturn(OpcoesAvaliacaoResponseDTO.deTodosOsCampos());
+
+        mvc.perform(get("/avaliacoes/opcoes"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.achadosPorVista.length()").value(4))
+                .andExpect(jsonPath("$.achadosPorVista[0].vista").value("FRENTE"))
+                .andExpect(jsonPath("$.achadosPorVista[0].opcoes.length()").value(10))
+                .andExpect(jsonPath("$.achadosPorVista[0].opcoes[0].valor").value("ROTACAO_CERVICAL"))
+                .andExpect(jsonPath("$.achadosPorVista[0].opcoes[0].rotulo").value("Rotação cervical"))
+                .andExpect(jsonPath("$.achadosPorVista[0].opcoes[0].ativa").value(true))
+                .andExpect(jsonPath("$.achadosPorVista[1].vista").value("COSTAS"))
+                .andExpect(jsonPath("$.achadosPorVista[1].opcoes.length()").value(11))
+                .andExpect(jsonPath("$.achadosPorVista[2].vista").value("LADO_DIREITO"))
+                .andExpect(jsonPath("$.achadosPorVista[2].opcoes.length()").value(14))
+                .andExpect(jsonPath("$.achadosPorVista[3].vista").value("LADO_ESQUERDO"))
+                .andExpect(jsonPath("$.achadosPorVista[3].opcoes.length()").value(14));
+    }
 }

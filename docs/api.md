@@ -48,15 +48,16 @@ nomes e o formato de antes da #109, porque o frontend depende deles. Registros a
 | `POST` | `/auth/logout` | Público | Recebe `refreshToken` e encerra a sessão daquele login (todos os refresh tokens da cadeia). Sempre `204`, mesmo para token desconhecido ou já revogado. O `accessToken` em uso segue válido até expirar |
 | `POST` | `/auth/forgot-password` | Público | Solicita redefinição de senha por e-mail. Sempre retorna `200` com mensagem genérica, mesmo se o e-mail não existir (evita enumeração de usuários). Retorna `429` após 5 solicitações em 15 min para o mesmo e-mail ou 20 solicitações em 15 min a partir do mesmo IP |
 | `POST` | `/auth/reset-password` | Público | Redefine a senha a partir de `token`, `novaSenha` (mín. 8 caracteres) e `confirmacaoNovaSenha`. Retorna `422` para token inválido, expirado, já utilizado ou confirmação divergente |
-| `GET` | `/users/me` | Autenticado | Retorna dados seguros do usuário autenticado |
+| `GET` | `/users/me` | Autenticado | Retorna dados seguros do usuário autenticado, com `profissionalId` e `profissionalNome` do profissional vinculado (nulos sem vínculo) |
 | `PUT` | `/users/me/senha` | Autenticado | Troca a própria senha informando `senhaAtual`, `novaSenha` (mín. 8 caracteres) e `confirmacaoNovaSenha`. Retorna `422` para senha atual incorreta, confirmação divergente ou reuso da senha atual. Access e refresh tokens emitidos antes da troca deixam de valer |
 | `GET` | `/users/me/preferencias` | Autenticado | Retorna as preferências do usuário autenticado (idioma, tema e notificações). Usuário sem preferências salvas recebe os valores padrão |
 | `PUT` | `/users/me/preferencias` | Autenticado | Atualiza as preferências do usuário autenticado. Valida `idioma` (`PT_BR`, `EN_US`, `ES_ES`) e `tema` (`CLARO`, `ESCURO`); valores inválidos retornam `400` |
-| `POST` | `/users` | `ADMIN` | Cria usuário com um ou mais papéis em `roles` (`ADMIN`, `PROFISSIONAL`, `RECEPCAO`, `FINANCEIRO`). Lista vazia retorna `400`; papel reservado (`PACIENTE`), `422` |
+| `POST` | `/users` | `ADMIN` | Cria usuário com um ou mais papéis em `roles` (`ADMIN`, `PROFISSIONAL`, `RECEPCAO`, `FINANCEIRO`). Lista vazia retorna `400`; papel reservado (`PACIENTE`), `422`. `profissionalId` opcional vincula o usuário ao cadastro de profissional ([regras](regras-de-negocio.md#vínculo-com-o-profissional)) |
 | `GET` | `/users` | `ADMIN` | Lista usuários cadastrados sem expor senha |
 | `GET` | `/users/roles` | `ADMIN` | Lista as roles disponíveis (`value` e `label`) para uso em formulários administrativos. `PACIENTE`, reservada para o portal do paciente (#173), não aparece |
 | `GET` | `/users/{id}` | `ADMIN` | Busca usuário por ID |
-| `PUT` | `/users/{id}` | `ADMIN` | Atualiza nome, e-mail, senha e papéis. `roles`, quando enviado, substitui o conjunto inteiro. Admin não pode alterar os próprios papéis nem tirar `ADMIN` do último ADMIN ativo |
+| `PUT` | `/users/{id}` | `ADMIN` | Atualiza nome, e-mail, senha e papéis. `roles`, quando enviado, substitui o conjunto inteiro. Admin não pode alterar os próprios papéis nem tirar `ADMIN` do último ADMIN ativo. `profissionalId` vincula a um profissional (ausente: inalterado); para remover o vínculo use a rota abaixo |
+| `PATCH` | `/users/{id}/profissional` | `ADMIN` | Define ou remove o profissional vinculado: corpo `{"profissionalId": 7}`, ou `null` para remover. Campo ausente, `400`; usuário ou profissional inexistente, `404`; profissional já vinculado a outro usuário, `409`; usuário sem o papel `PROFISSIONAL` ou profissional inativo, `422` |
 | `PATCH` | `/users/{id}/inativar` | `ADMIN` | Inativa usuário (soft delete) e responde `204`. Admin não pode inativar a própria conta nem o último ADMIN ativo (`422`); id inexistente, `404` |
 | `PATCH` | `/users/{id}/ativar` | `ADMIN` | Reativa usuário e responde `204`, inclusive se ele já estiver ativo (idempotente); id inexistente, `404` |
 | `DELETE` | `/users/{id}` | `ADMIN` | **Deprecated** (`deprecated: true` no OpenAPI): use `PATCH /users/{id}/inativar`, com as mesmas regras e respostas. Mantida por compatibilidade |
@@ -68,7 +69,7 @@ As demais rotas de negócio exigem `Authorization: Bearer <accessToken>`. Tokens
 
 `ADMIN` acessa todas as áreas. Os demais papéis acessam só as marcadas; fora delas a resposta é `403`. Um usuário
 pode acumular papéis e acessa a soma das áreas deles — `RECEPCAO` + `FINANCEIRO` abre agenda e NFSe, mas não o
-prontuário. As respostas de usuário (`/users`, `/users/me` e o `user` do login) trazem `roles` como lista, na ordem
+prontuário. As respostas de usuário (`/users`, `/users/me` e o `user` do login) trazem `profissionalId`/`profissionalNome` do profissional vinculado e `roles` como lista, na ordem
 da tabela abaixo. Rota que o
 `SecurityConfig` não cita é negada a todos, inclusive ao `ADMIN` (`denyAll`).
 
@@ -534,12 +535,16 @@ avaliações, inclusive no histórico, que fica sob `/pacientes`.
 
 | Método | Endpoint | Descrição |
 |---|---|---|
-| `GET` | `/avaliacoes/opcoes` | Catálogo dos campos estruturados de anamnese, avaliação e reavaliação, com as opções de cada um |
+| `GET` | `/avaliacoes/opcoes` | Catálogo dos campos estruturados de anamnese, avaliação e reavaliação, com as opções de cada um, e dos achados da análise postural por vista |
 
 O catálogo traz `campos: [{campo, rotulo, selecao, comResultado, opcoes: [{valor, rotulo, ativa}], campoComplemento}]`.
 `campo` é o nome da propriedade nos DTOs, `selecao` é `UNICA` ou `MULTIPLA`, `comResultado` só é `true` em
 `testesFuncionais` e `ativa: false` marca opção aposentada (exibir, não oferecer). `campoComplemento` é o nome da
 propriedade de texto livre que acompanha o campo.
+
+Desde a #256, o catálogo traz também `achadosPorVista: [{vista, opcoes: [{valor, rotulo, ativa}]}]`, um grupo por vista
+na ordem `FRENTE`, `COSTAS`, `LADO_DIREITO`, `LADO_ESQUERDO`: são os valores aceitos em `achados` da
+[análise postural](#análises-posturais-simetrógrafo-virtual).
 
 Os DTOs de criação, edição e resposta de `/anamneses`, `/avaliacoes-fisioterapeuticas` e `/reavaliacoes` ganharam os
 campos estruturados, todos opcionais e sem alterar os campos de texto existentes:
@@ -567,7 +572,7 @@ Especificação funcional completa em [`simetrografo-virtual.md`](simetrografo-v
 | `GET` | `/avaliacoes-posturais/paciente/{pacienteId}` | Listar todas as análises ativas do paciente (soltas, de avaliações e de reavaliações), da mais recente à mais antiga |
 | `GET` | `/avaliacoes-posturais/avaliacao-fisioterapeutica/{avaliacaoId}` | Listar análises ativas da avaliação |
 | `PATCH` | `/avaliacoes-posturais/{id}/vinculo` | Vincular, trocar ou remover o vínculo da análise com uma avaliação ou reavaliação |
-| `PUT` | `/avaliacoes-posturais/{id}` | Atualizar landmarks, linha de prumo, calibração e observações (apenas `RASCUNHO`) |
+| `PUT` | `/avaliacoes-posturais/{id}` | Atualizar landmarks, linha de prumo, calibração, observações e achados (apenas `RASCUNHO`) |
 | `PUT` | `/avaliacoes-posturais/{id}/foto` | Enviar/substituir a foto da análise (multipart, JPEG/PNG até 2 MB, apenas `RASCUNHO`) |
 | `GET` | `/avaliacoes-posturais/{id}/foto` | Recuperar o binário da foto da análise |
 | `PATCH` | `/avaliacoes-posturais/{id}/concluir` | Concluir análise (exige pontos obrigatórios completos e foto) |
@@ -576,6 +581,13 @@ Especificação funcional completa em [`simetrografo-virtual.md`](simetrografo-v
 `vista` aceita `FRENTE`, `COSTAS`, `LADO_DIREITO` ou `LADO_ESQUERDO`. A análise nasce em `RASCUNHO` e cada
 avaliação e cada reavaliação admite no máximo **uma análise ativa por vista** (duplicata retorna `409`); a análise
 solta não tem esse limite.
+
+### Achados por vista (#256)
+
+`POST` e `PUT` aceitam `achados`, uma lista opcional com os valores de `achadosPorVista` de `GET /avaliacoes/opcoes`
+para a vista da análise (ex.: `["ROTACAO_CERVICAL", "GENO_VALGO"]` numa análise `FRENTE`). A resposta sempre traz
+`achados` (vazia quando não há nada). Repetidos são descartados; no `PUT`, a lista ausente mantém a atual e a lista
+vazia limpa. Achado fora do catálogo ou de outra vista → `400`; na análise `CONCLUIDA` o `PUT` continua `422`.
 
 ### Paciente e vínculo
 
