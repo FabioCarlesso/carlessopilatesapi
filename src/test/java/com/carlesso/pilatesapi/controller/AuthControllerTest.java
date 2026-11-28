@@ -243,6 +243,6 @@ class AuthControllerTest {
     }
 
     private static UserResponseDTO maria() {
-        return new UserResponseDTO(1L, "Maria", "maria@email.com", List.of(Role.RECEPCAO), true, null);
+        return new UserResponseDTO(1L, "Maria", "maria@email.com", List.of(Role.RECEPCAO), true, null, null, null);
     }
 }

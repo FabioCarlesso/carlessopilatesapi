@@ -21,6 +21,11 @@ public record UserUpdateDTO(
                 @Size(min = 1, message = "informe ao menos um papel") Set<@NotNull(message = "papel não pode ser nulo") Role> roles,
         @Schema(
                         description =
+                                "Vincula o usuário a este profissional (#255). Ausente: vínculo inalterado. Para remover o vínculo, use PATCH /users/{id}/profissional",
+                        example = "7")
+                Long profissionalId,
+        @Schema(
+                        description =
                                 "Versão recebida no GET; divergente da atual retorna 409 concurrent-modification. Ausente: sem checagem (modo legado)",
                         example = "0")
                 Long version) {}

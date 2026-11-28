@@ -376,7 +376,8 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
     @Test
     void usersCriar_comAdmin_deveCriarUsuarioComRoleInformada() throws Exception {
         User admin = criarUsuario("admin@email.com", Role.ADMIN);
-        var request = new UserRequestDTO("Financeiro", "FINANCEIRO@EMAIL.COM", "senha1234", Set.of(Role.RECEPCAO));
+        var request =
+                new UserRequestDTO("Financeiro", "FINANCEIRO@EMAIL.COM", "senha1234", Set.of(Role.RECEPCAO), null);
 
         mvc.perform(post("/users")
                         .header(HttpHeaders.AUTHORIZATION, bearer(admin))
@@ -397,7 +398,7 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
     void usersCriar_comVariosPapeis_deveAcumularEDevolverNaOrdemDoEnum() throws Exception {
         User admin = criarUsuario("admin@email.com", Role.ADMIN);
         var request = new UserRequestDTO(
-                "Fisio e Financeiro", "fisio@email.com", "senha1234", Set.of(Role.FINANCEIRO, Role.PROFISSIONAL));
+                "Fisio e Financeiro", "fisio@email.com", "senha1234", Set.of(Role.FINANCEIRO, Role.PROFISSIONAL), null);
 
         mvc.perform(post("/users")
                         .header(HttpHeaders.AUTHORIZATION, bearer(admin))
@@ -432,7 +433,7 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
     @Test
     void usersCriar_comPapelReservado_deveRetornar422() throws Exception {
         User admin = criarUsuario("admin@email.com", Role.ADMIN);
-        var request = new UserRequestDTO("Paciente", "paciente@email.com", "senha1234", Set.of(Role.PACIENTE));
+        var request = new UserRequestDTO("Paciente", "paciente@email.com", "senha1234", Set.of(Role.PACIENTE), null);
 
         mvc.perform(post("/users")
                         .header(HttpHeaders.AUTHORIZATION, bearer(admin))
@@ -463,7 +464,7 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
         User admin = criarUsuario("admin@email.com", Role.ADMIN);
         User user = criarUsuario("perfil@email.com", Role.RECEPCAO);
         String tokenAntigo = bearer(user);
-        var request = new UserUpdateDTO("Perfil Admin", null, "novaSenha123", Set.of(Role.ADMIN), null);
+        var request = new UserUpdateDTO("Perfil Admin", null, "novaSenha123", Set.of(Role.ADMIN), null, null);
 
         mvc.perform(put("/users/{id}", user.getId())
                         .header(HttpHeaders.AUTHORIZATION, bearer(admin))
@@ -486,7 +487,7 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
     @Test
     void usersAtualizar_adminAlterandoProprioRole_deveRetornar422() throws Exception {
         User admin = criarUsuario("admin@email.com", Role.ADMIN);
-        var request = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), null);
+        var request = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), null, null);
 
         mvc.perform(put("/users/{id}", admin.getId())
                         .header(HttpHeaders.AUTHORIZATION, bearer(admin))
@@ -499,7 +500,7 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
     @Test
     void usersAtualizar_adminAlterandoProprioNomeSemMudarRole_devePermitir() throws Exception {
         User admin = criarUsuario("admin@email.com", Role.ADMIN);
-        var request = new UserUpdateDTO("Novo Nome", null, null, null, null);
+        var request = new UserUpdateDTO("Novo Nome", null, null, null, null, null);
 
         mvc.perform(put("/users/{id}", admin.getId())
                         .header(HttpHeaders.AUTHORIZATION, bearer(admin))
@@ -514,7 +515,7 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
     void usersAtualizar_rebaixandoAdminInativo_devePermitir() throws Exception {
         User admin = criarUsuario("admin@email.com", Role.ADMIN);
         User adminInativo = criarUsuario("admin-inativo@email.com", Role.ADMIN, false);
-        var request = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), null);
+        var request = new UserUpdateDTO(null, null, null, Set.of(Role.RECEPCAO), null, null);
 
         mvc.perform(put("/users/{id}", adminInativo.getId())
                         .header(HttpHeaders.AUTHORIZATION, bearer(admin))
@@ -529,7 +530,7 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
     void usersAtualizar_nomeVazio_deveRetornar400() throws Exception {
         User admin = criarUsuario("admin@email.com", Role.ADMIN);
         User user = criarUsuario("user@email.com", Role.RECEPCAO);
-        var request = new UserUpdateDTO("", null, null, null, null);
+        var request = new UserUpdateDTO("", null, null, null, null, null);
 
         mvc.perform(put("/users/{id}", user.getId())
                         .header(HttpHeaders.AUTHORIZATION, bearer(admin))
