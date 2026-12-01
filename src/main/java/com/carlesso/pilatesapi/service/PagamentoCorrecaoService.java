@@ -160,16 +160,26 @@ public class PagamentoCorrecaoService {
         correcao.setRegistradoEm(LocalDateTime.now(relogio));
         correcaoRepository.save(correcao);
 
+        // O autor fica no histórico; o log não repete o e-mail, como nos demais logs de cobrança.
         log.info(
-                "Pagamento corrigido: pagamentoId={}, valor {} -> {}, aulasPacote {} -> {}, aulasRemovidas={}, usuario={}",
+                "Pagamento corrigido: pagamentoId={}, valor {} -> {}, aulasPacote {} -> {}, aulasRemovidas={}",
                 salvo.getId(),
                 valorAnterior,
                 dto.valor(),
                 aulasAnterior,
                 aulasNovo,
-                excedentes.size(),
-                usuario);
-        return PagamentoResponseDTO.from(salvo).comCorrigido(true);
+                excedentes.size());
+        return comContadores(salvo);
+    }
+
+    /** Resposta com os contadores do pacote: o pagamento é pago e já tem aulas, realizadas ou não. */
+    private PagamentoResponseDTO comContadores(Pagamento pagamento) {
+        aulaRepository.flush();
+        return aulaRepository.contarPorPagamento(List.of(pagamento.getId())).stream()
+                .findFirst()
+                .map(c -> PagamentoResponseDTO.from(pagamento, c.getRealizadas(), c.getSemProfissional()))
+                .orElseGet(() -> PagamentoResponseDTO.from(pagamento))
+                .comCorrigido(true);
     }
 
     @Transactional(readOnly = true)

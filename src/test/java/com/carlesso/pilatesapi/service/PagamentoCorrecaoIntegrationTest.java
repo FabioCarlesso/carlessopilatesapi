@@ -74,9 +74,12 @@ class PagamentoCorrecaoIntegrationTest extends PostgresTestcontainerSupport {
         // Importado antes da regra do pacote fixo: 5 quartas de dezembro por R$ 1000 num plano de 4 aulas por R$ 800.
         Plano plano = planoQuarta("800.00");
         Pagamento dezembro = pagamentoPago(plano, LocalDate.of(2026, 12, 1), "1000.00", 4, LocalDate.of(2026, 12, 31));
+        Long primeira = null;
         for (int dia : new int[] {2, 9, 16, 23, 30}) {
-            aula(dezembro, LocalDate.of(2026, 12, dia));
+            Long id = aula(dezembro, LocalDate.of(2026, 12, dia));
+            primeira = primeira == null ? id : primeira;
         }
+        entityManager.find(Aula.class, primeira).setRealizada(true);
         limpar();
 
         PagamentoResponseDTO resposta = service.corrigir(
@@ -88,6 +91,8 @@ class PagamentoCorrecaoIntegrationTest extends PostgresTestcontainerSupport {
         assertThat(resposta.valor()).isEqualByComparingTo("800.00");
         assertThat(resposta.periodoFim()).isEqualTo(LocalDate.of(2026, 12, 23));
         assertThat(resposta.corrigido()).isTrue();
+        assertThat(resposta.aulasPacote()).isEqualTo(4);
+        assertThat(resposta.aulasRealizadas()).isEqualTo(1);
         List<Aula> aulas = aulaRepository.findTodasDoPagamento(dezembro.getId());
         assertThat(aulas)
                 .extracting(Aula::getData)

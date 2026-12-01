@@ -2,6 +2,7 @@ package com.carlesso.pilatesapi.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -11,7 +12,7 @@ import java.math.BigDecimal;
 /** Corpo de {@code PATCH /pagamentos/{id}/correcao} (#267). */
 public record PagamentoCorrecaoRequestDTO(
         @Schema(description = "Valor correto do pagamento", example = "800.00")
-                @NotNull(message = "valor é obrigatório") @DecimalMin(value = "0.01", message = "valor deve ser maior que zero") BigDecimal valor,
+                @NotNull(message = "valor é obrigatório") @DecimalMin(value = "0.01", message = "valor deve ser maior que zero") @Digits(integer = 8, fraction = 2, message = "valor deve ter no máximo 2 casas decimais") BigDecimal valor,
         @Schema(
                         description =
                                 "Aulas do pacote, só para reduzir: de 1 até o pacote atual. Ausente mantém o pacote. As"

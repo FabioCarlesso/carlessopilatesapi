@@ -538,6 +538,11 @@ class PagamentoControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"motivo\": \"Correção\", \"aulasPacote\": 0}"))
                 .andExpect(status().isBadRequest());
+        mockMvc.perform(patch("/pagamentos/1/correcao")
+                        .principal(adminAuth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"valor\": 800.005, \"motivo\": \"Correção\"}"))
+                .andExpect(status().isBadRequest());
         verifyNoInteractions(pagamentoCorrecaoService);
     }
 
