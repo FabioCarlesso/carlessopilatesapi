@@ -261,6 +261,30 @@ class CobrancaSchedulerIntegrationTest extends PostgresTestcontainerSupport {
     }
 
     @Test
+    void gerarCobrancasFuturas_trocaDePlano_naoCobraDeNovoOPeriodoJaCobradoNoPlanoAntigo() {
+        // #266: o mês já cobrado no plano antigo (inativado na troca) vai até daqui a 20 dias; o plano novo começa
+        // hoje.
+        Paciente paciente = pacienteRepository.save(paciente("Ana", "ana@email.com", "11122233344", true));
+        Plano antigo = plano(paciente);
+        antigo.setAtivo(false);
+        planoRepository.save(antigo);
+        pagamentoRepository.save(pagamento(
+                paciente,
+                antigo,
+                StatusPagamento.PAGO,
+                LocalDate.now().minusDays(5),
+                LocalDate.now().minusDays(10),
+                LocalDate.now().plusDays(20)));
+        Plano novo = plano(paciente);
+        novo.setDataInicio(LocalDate.now());
+        planoRepository.save(novo);
+
+        scheduler.gerarCobrancasFuturas();
+
+        assertThat(pagamentoRepository.findAll()).hasSize(1);
+    }
+
+    @Test
     void gerarCobrancasFuturas_complementoNaoServeDeBaseParaARenovacao() {
         // #263: o complemento de uma aula convertida não é período do plano, mesmo terminando depois do pacote.
         Paciente paciente = pacienteRepository.save(paciente("Ana", "ana@email.com", "11122233344", true));

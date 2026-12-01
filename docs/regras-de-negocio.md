@@ -125,6 +125,9 @@ O usuário com o papel `PROFISSIONAL` pode ser vinculado ao cadastro de profissi
 - Tipos e duração: `MENSAL` (1 mês), `TRIMESTRAL` (3 meses), `ANUAL` (12 meses)
 - A quantidade de dias da semana selecionados deve corresponder exatamente à frequência contratada (1x, 2x ou 3x)
 - Ao criar um novo plano, o plano ativo anterior é automaticamente inativado
+- **Trocar de plano não mexe nos pagamentos já lançados.** O período já cobrado no plano antigo continua dele, e a
+  primeira cobrança do plano novo só começa depois desse período (#266, ver [Scheduler](#scheduler-processos-automáticos)).
+  Para corrigir o valor de um pagamento, a troca de plano não serve
 
 ## Frequência de Aulas
 
@@ -776,7 +779,19 @@ superclasse `EntidadeAuditavel`. Nenhum service preenche esses campos, e o que o
 | Cron (default) | Horário | Ação | Propriedade |
 |---|---|---|---|
 | `0 0 6 * * *` | 06:00 todo dia | Marca como `VENCIDO` pagamentos `PENDENTE` com `dataVencimento` passada | `app.cobranca.cron-vencidos` (env `APP_COBRANCA_CRON_VENCIDOS`) |
-| `0 0 7 * * *` | 07:00 todo dia | Gera cobranças futuras para planos ativos quando faltam ≤ 7 dias para o fim do período atual; a renovação começa no dia seguinte ao `periodoFim` anterior e termina na última aula do novo pacote (#243). Só pacotes contam: o complemento de aula convertida (#263) é ignorado. | `app.cobranca.cron-cobrancas-futuras` (env `APP_COBRANCA_CRON_COBRANCAS_FUTURAS`) |
+| `0 0 7 * * *` | 07:00 todo dia | Gera cobranças futuras para planos ativos quando faltam ≤ 7 dias para o fim do período atual; a renovação começa no dia seguinte ao `periodoFim` anterior e termina na última aula do novo pacote (#243). Só pacotes contam: o complemento de aula convertida (#263) é ignorado. A primeira cobrança de um plano sem cobranças segue a regra abaixo (#266) | `app.cobranca.cron-cobrancas-futuras` (env `APP_COBRANCA_CRON_COBRANCAS_FUTURAS`) |
+
+**Primeira cobrança de um plano (#266).** Antes, o plano ativo sem nenhuma cobrança recebia uma começando no dia do
+scheduler, o que cobrava duas vezes o mês de quem trocava de plano (o caso real: dezembro pago no plano antigo e
+cobrado de novo no novo a partir de 02/12). Agora o início é o maior entre:
+
+- o `dataInicio` do plano;
+- o dia seguinte ao último `periodoFim` das cobranças de **pacote** do paciente em **outros** planos, em qualquer
+  status — o período já cobrado no plano antigo continua dele;
+- hoje, no fuso do estúdio (`app.fuso-horario`): nada retroativo.
+
+Esse início é ajustado para o primeiro dia de aula do plano a partir dele, e a cobrança só é gerada quando faltam 7
+dias ou menos, a mesma antecedência da renovação. A renovação de quem já tem cobrança não mudou.
 
 O vencimento das cobranças geradas pelo scheduler é definido por `app.cobranca.vencimento-dias` (env
 `APP_COBRANCA_VENCIMENTO_DIAS`, default `10`), somado ao início do período. O tamanho padrão de página nas

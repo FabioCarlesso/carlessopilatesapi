@@ -882,6 +882,73 @@ class PagamentoServiceTest {
         verify(pagamentoRepository, never()).save(any());
     }
 
+    // Primeira cobrança do scheduler (#266). 2026-12-01 é terça; o plano é seg e qua.
+
+    @Test
+    void gerarCobrancasFuturas_primeiraCobranca_inicioDoPlanoDistante_naoGera() {
+        plano.setDataInicio(LocalDate.of(2026, 12, 21));
+        when(planoRepository.findByAtivoTrue()).thenReturn(List.of(plano));
+        when(pagamentoRepository.findTopByPlanoAndTipoOrderByPeriodoFimDesc(plano, TipoCobranca.PACOTE))
+                .thenReturn(Optional.empty());
+
+        assertThat(servicoNaData(LocalDate.of(2026, 12, 1)).gerarCobrancasFuturas())
+                .isZero();
+        verify(pagamentoRepository, never()).save(any());
+    }
+
+    @Test
+    void gerarCobrancasFuturas_primeiraCobranca_comecaNoPrimeiroDiaDeAulaDoPlano() {
+        plano.setDataInicio(LocalDate.of(2026, 12, 4)); // sexta: a primeira aula é a segunda, 07/12
+        when(planoRepository.findByAtivoTrue()).thenReturn(List.of(plano));
+        when(pagamentoRepository.findTopByPlanoAndTipoOrderByPeriodoFimDesc(plano, TipoCobranca.PACOTE))
+                .thenReturn(Optional.empty());
+        ArgumentCaptor<Pagamento> captor = ArgumentCaptor.forClass(Pagamento.class);
+        when(pagamentoRepository.save(captor.capture())).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThat(servicoNaData(LocalDate.of(2026, 12, 1)).gerarCobrancasFuturas())
+                .isEqualTo(1);
+        assertThat(captor.getValue().getPeriodoInicio()).isEqualTo(LocalDate.of(2026, 12, 7));
+    }
+
+    @Test
+    void gerarCobrancasFuturas_trocaDePlano_naoCobraDeNovoOPeriodoJaCobradoNoPlanoAntigo() {
+        // Caso da paciente 41: dezembro cobrado no plano antigo até 31/12; plano novo com início 08/12.
+        plano.setDataInicio(LocalDate.of(2026, 12, 8));
+        when(planoRepository.findByAtivoTrue()).thenReturn(List.of(plano));
+        when(pagamentoRepository.findTopByPlanoAndTipoOrderByPeriodoFimDesc(plano, TipoCobranca.PACOTE))
+                .thenReturn(Optional.empty());
+        when(pagamentoRepository.findFimDoUltimoPeriodoEmOutrosPlanos(any(), any()))
+                .thenReturn(LocalDate.of(2026, 12, 31));
+
+        // Em 02/12 o início seria 04/01/2027: longe demais, nada é gerado.
+        assertThat(servicoNaData(LocalDate.of(2026, 12, 2)).gerarCobrancasFuturas())
+                .isZero();
+
+        ArgumentCaptor<Pagamento> captor = ArgumentCaptor.forClass(Pagamento.class);
+        when(pagamentoRepository.save(captor.capture())).thenAnswer(inv -> inv.getArgument(0));
+        assertThat(servicoNaData(LocalDate.of(2026, 12, 28)).gerarCobrancasFuturas())
+                .isEqualTo(1);
+        // 01/01/2027 é sexta: a primeira aula do plano novo é a segunda, 04/01.
+        assertThat(captor.getValue().getPeriodoInicio()).isEqualTo(LocalDate.of(2027, 1, 4));
+    }
+
+    @Test
+    void gerarCobrancasFuturas_primeiraCobranca_semHistoricoEInicioPassado_comecaNaPrimeiraAulaAPartirDeHoje() {
+        plano.setDataInicio(LocalDate.of(2026, 10, 1));
+        when(planoRepository.findByAtivoTrue()).thenReturn(List.of(plano));
+        when(pagamentoRepository.findTopByPlanoAndTipoOrderByPeriodoFimDesc(plano, TipoCobranca.PACOTE))
+                .thenReturn(Optional.empty());
+        when(pagamentoRepository.findFimDoUltimoPeriodoEmOutrosPlanos(any(), any()))
+                .thenReturn(LocalDate.of(2026, 11, 15));
+        ArgumentCaptor<Pagamento> captor = ArgumentCaptor.forClass(Pagamento.class);
+        when(pagamentoRepository.save(captor.capture())).thenAnswer(inv -> inv.getArgument(0));
+
+        servicoNaData(LocalDate.of(2026, 12, 1)).gerarCobrancasFuturas();
+
+        // Terça 01/12: a primeira aula a partir de hoje é a quarta, 02/12.
+        assertThat(captor.getValue().getPeriodoInicio()).isEqualTo(LocalDate.of(2026, 12, 2));
+    }
+
     private PagamentoService servicoNaData(LocalDate hoje) {
         return new PagamentoService(
                 pagamentoRepository,

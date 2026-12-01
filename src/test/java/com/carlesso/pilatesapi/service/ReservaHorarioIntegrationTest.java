@@ -176,6 +176,30 @@ class ReservaHorarioIntegrationTest extends PostgresTestcontainerSupport {
         assertThatThrownBy(() -> pagamentoPago(plano, dia, "400.00")).isInstanceOf(RuntimeException.class);
     }
 
+    @Test
+    void consultasDoScheduler_ignoramComplementosEOProprioPlano() {
+        Paciente ana = paciente("Ana", null);
+        Plano antigo = plano(ana);
+        Plano novo = plano(ana);
+        Pagamento dezembro = pagamentoPago(antigo, LocalDate.of(2026, 12, 2), "800.00");
+        dezembro.setPeriodoFim(LocalDate.of(2026, 12, 31));
+        complemento(antigo, LocalDate.of(2027, 1, 20));
+        complemento(novo, LocalDate.of(2027, 1, 25));
+        limpar();
+
+        assertThat(pagamentoRepository.findFimDoUltimoPeriodoEmOutrosPlanos(ana.getId(), novo.getId()))
+                .isEqualTo(LocalDate.of(2026, 12, 31));
+        assertThat(pagamentoRepository.findFimDoUltimoPeriodoEmOutrosPlanos(ana.getId(), antigo.getId()))
+                .isNull();
+        assertThat(pagamentoRepository.findTopByPlanoAndTipoOrderByPeriodoFimDesc(novo, TipoCobranca.PACOTE))
+                .isEmpty();
+        assertThat(pagamentoRepository
+                        .findTopByPlanoAndTipoOrderByPeriodoFimDesc(antigo, TipoCobranca.PACOTE)
+                        .orElseThrow()
+                        .getId())
+                .isEqualTo(dezembro.getId());
+    }
+
     private void limpar() {
         entityManager.flush();
         entityManager.clear();

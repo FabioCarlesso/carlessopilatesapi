@@ -431,7 +431,9 @@ public class PagamentoService {
 
             LocalDate periodoInicio;
             if (ultimoPagamento.isEmpty()) {
-                periodoInicio = hoje;
+                periodoInicio = inicioDaPrimeiraCobranca(plano, hoje);
+                // Mesma antecedência da renovação: a cobrança nasce quando faltam 7 dias ou menos para o início.
+                if (hoje.isBefore(periodoInicio.minusDays(7))) continue;
             } else {
                 var ultimo = ultimoPagamento.get();
                 if (hoje.isBefore(ultimo.getPeriodoFim().minusDays(6))) continue;
@@ -459,6 +461,25 @@ public class PagamentoService {
 
         businessMetrics.registrarCobrancasGeradas(count);
         return count;
+    }
+
+    /**
+     * Início da primeira cobrança de um plano sem cobranças (#266): o maior entre o início do plano, o dia seguinte ao
+     * último período já cobrado do paciente em outro plano (a troca de plano não cobra de novo o mês já cobrado) e hoje
+     * (nada retroativo), ajustado para o primeiro dia de aula do plano a partir dele — o {@code periodoInicio} coincide
+     * com a primeira aula do pacote. Antes, a primeira cobrança começava sempre hoje.
+     */
+    private LocalDate inicioDaPrimeiraCobranca(Plano plano, LocalDate hoje) {
+        LocalDate inicio = hoje;
+        if (plano.getDataInicio() != null && plano.getDataInicio().isAfter(inicio)) {
+            inicio = plano.getDataInicio();
+        }
+        LocalDate fimEmOutroPlano = pagamentoRepository.findFimDoUltimoPeriodoEmOutrosPlanos(
+                plano.getPaciente().getId(), plano.getId());
+        if (fimEmOutroPlano != null && !fimEmOutroPlano.isBefore(inicio)) {
+            inicio = fimEmOutroPlano.plusDays(1);
+        }
+        return AulaService.datasDoPacote(plano, inicio, 1).get(0);
     }
 
     /**

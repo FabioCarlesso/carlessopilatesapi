@@ -53,6 +53,21 @@ public interface PagamentoRepository extends JpaRepository<Pagamento, Long>, Jpa
      */
     Optional<Pagamento> findTopByPlanoAndTipoOrderByPeriodoFimDesc(Plano plano, TipoCobranca tipo);
 
+    /**
+     * Fim do último período cobrado do paciente em <b>outros</b> planos (#266), em qualquer status: na troca de plano,
+     * o mês já cobrado no plano antigo não pode ser cobrado de novo no novo. Nulo sem cobrança em outro plano.
+     */
+    @Query(
+            """
+            select max(p.periodoFim)
+            from Pagamento p
+            where p.paciente.id = :pacienteId
+              and p.plano.id <> :planoId
+              and p.tipo = com.carlesso.pilatesapi.entity.enums.TipoCobranca.PACOTE
+            """)
+    LocalDate findFimDoUltimoPeriodoEmOutrosPlanos(
+            @Param("pacienteId") Long pacienteId, @Param("planoId") Long planoId);
+
     @Query(
             """
             select p
