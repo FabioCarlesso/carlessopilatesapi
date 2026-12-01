@@ -224,6 +224,7 @@ pagamento copiam esse horário. Sem ele, as aulas nascem sem horário e ficam fo
 | `GET` | `/pagamentos/{id}` | Buscar pagamento por ID |
 | `GET` | `/pagamentos/paciente/{id}` | Listar pagamentos do paciente (paginado) |
 | `PATCH` | `/pagamentos/{id}/pagar` | Confirmar pagamento e gerar aulas; aceita `dataPagamento` e `formaPagamento` opcionais no corpo |
+| `PATCH` | `/pagamentos/{id}/pacote` | Ajustar o pacote (`aulasPacote`, `valor` opcional) de uma cobrança ainda não paga — mês proporcional (#262) |
 | `GET` | `/pagamentos` | Listagem global paginada (gestão de inadimplência, `ADMIN`); filtros `status`, `vencimentoDe`, `vencimentoAte`, `pacienteId` e `formaPagamento` |
 | `GET` | `/pagamentos/xlsx` | Exporta em XLSX a listagem global com os mesmos filtros e `sort`, sem paginação (`ADMIN`) |
 | `POST` | `/pagamentos/{id}/cobrancas` | Registrar contato de cobrança do pagamento (`ADMIN`) |
@@ -232,13 +233,37 @@ pagamento copiam esse horário. Sem ele, as aulas nascem sem horário e ficam fo
 
 ### Pacote de aulas
 
-Toda resposta de pagamento traz o pacote do plano (#243):
+Toda resposta de pagamento traz o pacote da cobrança (#243, #262):
 
 - `periodoFim`: data da última aula do pacote (pagamentos criados antes da #243 mantêm o fim do mês).
-- `aulasPacote`: tamanho do pacote — 4, 8 ou 12 aulas por mês, vezes os meses do tipo do plano.
+- `aulasPacote`: tamanho do pacote da cobrança — o do plano (4, 8 ou 12 aulas por mês, vezes os meses do tipo) ou
+  menos, no mês proporcional.
+- `valorPorAula`: `valor ÷ aulasPacote`, em 2 casas.
 - `aulasRealizadas`: aulas do pagamento já realizadas, inclusive as de feriado. Com `aulasPacote`, dá o "X de N".
 - `aulasSemProfissional`: aulas do pagamento sem profissional, ainda não realizadas ou de feriado — por exemplo, as
   que o fisioterapeuta padrão não pôde assumir por lotação ou indisponibilidade (#245). Acima de zero, a tela avisa.
+
+### Cobrança proporcional
+
+O mês com menos sessões que o pacote do plano — o paciente que faz 8 e vai viajar, fazendo 5 (#262):
+
+```
+POST /pagamentos
+{"pacienteId": 7, "planoId": 3, "dataVencimento": "2026-12-12", "periodoInicio": "2026-12-02", "aulasPacote": 5}
+
+PATCH /pagamentos/42/pacote
+{"aulasPacote": 5, "valor": 240.00}
+```
+
+- `aulasPacote` vai de 1 até o pacote do plano; ausente, vale o pacote do plano. `0` ou negativo retorna `400` na
+  validação do corpo, e acima do pacote do plano, `400` com a mensagem da faixa. No `PATCH` ele é obrigatório.
+- `valor` ausente usa o **proporcional**: `valor do plano × aulasPacote ÷ pacote do plano`, em 2 casas (meio para
+  cima). Ex.: R$ 400 × 5 ÷ 8 = R$ 250,00. Quem calcula uma sugestão na tela deve usar a mesma ordem — multiplicar
+  antes de dividir —, senão o centavo pode divergir (R$ 200 × 5 ÷ 12 = R$ 83,33, e não 5 × R$ 16,67).
+- `valor` abaixo do valor do plano só é aceito com pacote reduzido; com o pacote cheio continua `400`.
+- O `PATCH` só ajusta cobrança `PENDENTE` ou `VENCIDO` (`PAGO` → `409`: as aulas já foram geradas) e só a mais
+  recente do plano (`422`: mudar o fim de uma cobrança que já tem sucessora abriria buraco ou sobreposição). O
+  `periodoFim` é recalculado; o `periodoInicio` não muda. Autorização: a mesma do restante de `/pagamentos/**`.
 
 ### Confirmação e forma de pagamento
 

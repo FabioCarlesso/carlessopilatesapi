@@ -2,6 +2,7 @@ package com.carlesso.pilatesapi.controller;
 
 import com.carlesso.pilatesapi.dto.ContatoCobrancaRequestDTO;
 import com.carlesso.pilatesapi.dto.ContatoCobrancaResponseDTO;
+import com.carlesso.pilatesapi.dto.PagamentoPacoteRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoPagarRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoResponseDTO;
@@ -142,10 +143,16 @@ public class PagamentoController {
     @Operation(
             summary = "Criar pagamento",
             description =
-                    "Cria um novo pagamento com status PENDENTE. O período final é calculado automaticamente com base no tipo do plano.")
+                    """
+                    Cria um novo pagamento com status PENDENTE. `aulasPacote` ausente usa o pacote do plano; menor, faz
+                    a cobrança proporcional do mês (#262), e `valor` ausente usa o proporcional (valor do plano ×
+                    aulasPacote ÷ pacote do plano, em 2 casas). O período termina na última aula do pacote.""")
     @ApiResponses({
         @ApiResponse(responseCode = "201", description = "Pagamento criado com sucesso"),
-        @ApiResponse(responseCode = "400", description = "Dados inválidos ou valor abaixo do plano"),
+        @ApiResponse(
+                responseCode = "400",
+                description = "Dados inválidos, aulasPacote fora de 1..pacote do plano ou valor abaixo do plano com o"
+                        + " pacote cheio"),
         @ApiResponse(responseCode = "404", description = "Paciente ou plano não encontrado"),
         @ApiResponse(responseCode = "409", description = "Pagamento duplicado para o período"),
         @ApiResponse(responseCode = "422", description = "Paciente inativo")
@@ -206,6 +213,31 @@ public class PagamentoController {
             return ResponseEntity.ok(service.pagar(id, null, null));
         }
         return ResponseEntity.ok(service.pagar(id, dto.dataPagamento(), dto.formaPagamento()));
+    }
+
+    @Operation(
+            summary = "Ajustar o pacote da cobrança",
+            description =
+                    """
+                    Muda as aulas do pacote de uma cobrança ainda não paga (#262) — o mês com menos sessões, como o do
+                    paciente que vai viajar. `aulasPacote` vai de 1 até o pacote do plano; `valor` ausente usa o
+                    proporcional (valor do plano × aulasPacote ÷ pacote do plano, em 2 casas). O `periodoFim` é
+                    recalculado para a última aula do novo pacote. Só vale para a cobrança mais recente do plano.""")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "Pacote ajustado"),
+        @ApiResponse(
+                responseCode = "400",
+                description = "aulasPacote ausente, menor que 1 ou maior que o pacote do plano, ou valor inválido ou"
+                        + " abaixo do plano com o pacote cheio"),
+        @ApiResponse(responseCode = "404", description = "Pagamento não encontrado"),
+        @ApiResponse(responseCode = "409", description = "Pagamento já confirmado: as aulas já foram geradas"),
+        @ApiResponse(responseCode = "422", description = "Não é a cobrança mais recente do plano")
+    })
+    @PatchMapping("/{id}/pacote")
+    public ResponseEntity<PagamentoResponseDTO> ajustarPacote(
+            @Parameter(description = "ID do pagamento") @PathVariable Long id,
+            @RequestBody @Valid PagamentoPacoteRequestDTO dto) {
+        return ResponseEntity.ok(service.ajustarPacote(id, dto));
     }
 
     @Operation(

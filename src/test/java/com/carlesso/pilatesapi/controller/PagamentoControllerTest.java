@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.carlesso.pilatesapi.dto.ContatoCobrancaResponseDTO;
+import com.carlesso.pilatesapi.dto.PagamentoPacoteRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoResponseDTO;
 import com.carlesso.pilatesapi.entity.enums.FormaPagamento;
@@ -83,6 +84,7 @@ class PagamentoControllerTest {
                 LocalDate.now(),
                 LocalDate.now().plusMonths(1).minusDays(1),
                 8,
+                new BigDecimal("25.00"),
                 0,
                 0);
     }
@@ -101,6 +103,7 @@ class PagamentoControllerTest {
                 LocalDate.now(),
                 LocalDate.now().plusMonths(1).minusDays(1),
                 8,
+                new BigDecimal("25.00"),
                 2,
                 1);
     }
@@ -172,6 +175,79 @@ class PagamentoControllerTest {
                         .content(objectMapper.writeValueAsString(dto)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").exists());
+    }
+
+    @Test
+    void criar_aulasPacoteZero_retorna400SemChamarOServico() throws Exception {
+        mockMvc.perform(
+                        post("/pagamentos")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                {"pacienteId":1,"planoId":1,"dataVencimento":"2026-03-12",
+                                 "periodoInicio":"2026-03-02","aulasPacote":0}"""))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(pagamentoService);
+    }
+
+    @Test
+    void criar_semValor_repassaNuloParaOServicoCalcularOProporcional() throws Exception {
+        when(pagamentoService.criar(any())).thenReturn(pagamentoPendente());
+
+        mockMvc.perform(
+                        post("/pagamentos")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                {"pacienteId":1,"planoId":1,"dataVencimento":"2026-03-12",
+                                 "periodoInicio":"2026-03-02","aulasPacote":5}"""))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.valorPorAula").value(25.00));
+        verify(pagamentoService)
+                .criar(eq(
+                        new PagamentoRequestDTO(1L, 1L, null, LocalDate.of(2026, 3, 12), LocalDate.of(2026, 3, 2), 5)));
+    }
+
+    @Test
+    void ajustarPacote_retorna200() throws Exception {
+        when(pagamentoService.ajustarPacote(eq(1L), any())).thenReturn(pagamentoPendente());
+
+        mockMvc.perform(patch("/pagamentos/1/pacote")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"aulasPacote\":5}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.aulasPacote").value(8));
+        verify(pagamentoService).ajustarPacote(1L, new PagamentoPacoteRequestDTO(5, null));
+    }
+
+    @Test
+    void ajustarPacote_semAulasPacote_retorna400() throws Exception {
+        mockMvc.perform(patch("/pagamentos/1/pacote")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"valor\":100.00}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(pagamentoService);
+    }
+
+    @Test
+    void ajustarPacote_pagamentoPago_retorna409() throws Exception {
+        when(pagamentoService.ajustarPacote(eq(1L), any())).thenThrow(new ConflictException("Pagamento já confirmado"));
+
+        mockMvc.perform(patch("/pagamentos/1/pacote")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"aulasPacote\":5}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void ajustarPacote_naoEhAMaisRecente_retorna422() throws Exception {
+        when(pagamentoService.ajustarPacote(eq(1L), any()))
+                .thenThrow(new BusinessException("Só a cobrança mais recente do plano pode ter o pacote ajustado"));
+
+        mockMvc.perform(patch("/pagamentos/1/pacote")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"aulasPacote\":5}"))
+                .andExpect(status().isUnprocessableContent());
     }
 
     @Test

@@ -1072,6 +1072,29 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
     }
 
     @Test
+    void pagamentosAjustarPacote_comRecepcao_passaPelaAutorizacao() throws Exception {
+        User user = criarUsuario("pagamentos-pacote-recepcao@email.com", Role.RECEPCAO);
+
+        // #262: o ajuste do pacote é da área de cobrança; liberado, o ID inexistente responde 404, e não 403.
+        mvc.perform(patch("/pagamentos/999999/pacote")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(user))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"aulasPacote\":5}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void pagamentosAjustarPacote_comProfissional_deveRetornar403() throws Exception {
+        User user = criarUsuario("pagamentos-pacote-profissional@email.com", Role.PROFISSIONAL);
+
+        mvc.perform(patch("/pagamentos/999999/pacote")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(user))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"aulasPacote\":5}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void pagamentosCriar_comUsuarioSemRoleAdmin_naoDeveCairNaRegraDeAdmin() throws Exception {
         User user = criarUsuario("pagamentos-post@email.com", Role.RECEPCAO);
 

@@ -138,16 +138,37 @@ O plano é mensal, mas com **limite de aulas** (#243): cada pagamento cobre um p
 aulas (MENSAL ×1, TRIMESTRAL ×3, ANUAL ×12). Consumido o pacote, começa o pagamento seguinte (a renovação). Um mês
 com cinco segundas não gera a quinta aula num plano 1x/semana: ela é a primeira do pacote seguinte.
 
+### Cobrança proporcional
+
+Há meses em que o paciente faz menos sessões que o pacote — faz 8 e vai viajar, fazendo 5 (#262). A quantidade fica
+**na cobrança**, não no plano: o plano continua com o pacote e o valor de sempre, e a renovação seguinte volta ao
+pacote cheio sozinha. Trocar de plano por um mês inativaria o anterior e faria as renovações repetirem o pacote
+reduzido.
+
+- Cada pagamento guarda o próprio pacote (`aulasPacote`), de 1 até o pacote do plano. Ausente na criação, vale o do
+  plano; a renovação do scheduler sempre grava o do plano
+- As aulas são as **primeiras** `aulasPacote` datas a partir de `periodoInicio`, e o `periodoFim` é a última delas:
+  com 5 sessões, o período termina na quinta aula e a renovação começa no dia seguinte. Se a viagem cai no meio do
+  período, a recepção remarca as aulas
+- Valor sugerido = `valor do plano × aulasPacote ÷ pacote do plano`, em 2 casas, meio para cima (multiplicar antes de
+  dividir, para não somar o arredondamento do valor por aula). É só sugestão: a recepção pode informar outro valor, e
+  com pacote reduzido o mínimo igual ao valor do plano não vale
+- A cobrança que o scheduler já gerou é ajustada por `PATCH /pagamentos/{id}/pacote`, enquanto não estiver paga
+  (depois de paga, as aulas já existem) e só se for a cobrança mais recente do plano. O ajuste trava o pagamento
+  (`findByIdForUpdate`), e a confirmação passa a usar o mesmo lock: sem ele, o UPDATE da confirmação sobrescreveria um ajuste feito ao mesmo tempo e as aulas sairiam do pacote antigo
+- O repasse não muda: ele já divide o valor do pagamento pelas aulas dele, então R$ 250 ÷ 5 rende o mesmo por aula
+  que R$ 400 ÷ 8
+
 ## Pagamentos
 
 - Status: `PENDENTE` → `PAGO` ou `VENCIDO`
-- Valor não pode ser menor que o valor do plano
+- Valor não pode ser menor que o valor do plano, exceto na [cobrança proporcional](#cobrança-proporcional) (#262)
 - Não pode haver dois pagamentos para o mesmo plano no mesmo período (`UNIQUE plano_id + periodo_inicio`)
 - Ao confirmar (`PAGO`), as aulas do pacote são geradas automaticamente
 - `periodoFim` é a **data da última aula do pacote** (#243), calculada na criação e na renovação pelo mesmo método que
   gera as aulas, para os dois nunca divergirem. Antes da #243 era o fim do mês de calendário; os pagamentos já
   existentes não foram recalculados (decisão de 2026-11-26) e mantêm o `periodoFim` antigo
-- Toda resposta de pagamento traz `aulasPacote` (tamanho do pacote do plano) e `aulasRealizadas` (aulas do pagamento
+- Toda resposta de pagamento traz `aulasPacote` (tamanho do pacote da cobrança, #262), `valorPorAula` e `aulasRealizadas` (aulas do pagamento
   já realizadas, inclusive as de feriado), para a tela mostrar "X de N"
 - A confirmação de pagamento recebe `dataPagamento` no corpo da requisição; se omitida, usa a data atual
 - A forma de pagamento (`PIX`, `CARTAO_CREDITO`, `CARTAO_DEBITO`, `DINHEIRO`, `TRANSFERENCIA`) é registrada na **confirmação**, que é quando ela vira fato, e não na criação: a cobrança nasce no scheduler sem saber como o paciente vai pagar (#215). Serve para conferir o caixa e conciliar com o extrato
@@ -189,8 +210,8 @@ com cinco segundas não gera a quinta aula num plano 1x/semana: ela é a primeir
 
 ## Geração de Aulas
 
-- Aulas geradas nos dias da semana do plano, a partir de `periodoInicio`, até completar o pacote (#243) — a última
-  data é o `periodoFim`
+- Aulas geradas nos dias da semana do plano, a partir de `periodoInicio`, até completar o pacote **da cobrança**
+  (#243, #262) — a última data é o `periodoFim`
 - Sem duplicatas: ignora datas onde o paciente já tem aula registrada, mas a data **conta para o pacote** (a aula já
   existente ocupa a vaga)
 - Cada aula gerada nasce com o **fisioterapeuta padrão** do paciente (#245), desde que ele esteja ativo, o horário

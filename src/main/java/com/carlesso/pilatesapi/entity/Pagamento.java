@@ -45,6 +45,13 @@ public class Pagamento extends EntidadeAuditavel {
     @Column(name = "periodo_fim", nullable = false)
     private LocalDate periodoFim;
 
+    /**
+     * Tamanho do pacote de aulas desta cobrança (#262): o do plano, ou menos no mês com cobrança proporcional. Nulo só
+     * antes de persistir; {@link #definirPacotePadrao()} grava o do plano quando ninguém informou outro.
+     */
+    @Column(name = "aulas_pacote", nullable = false)
+    private Integer aulasPacote;
+
     public Pagamento() {}
 
     public Long getId() {
@@ -121,5 +128,21 @@ public class Pagamento extends EntidadeAuditavel {
 
     public void setPeriodoFim(LocalDate periodoFim) {
         this.periodoFim = periodoFim;
+    }
+
+    /** Pacote desta cobrança; enquanto não foi definido, o do plano. */
+    public int getAulasPacote() {
+        return aulasPacote != null ? aulasPacote : plano.getTamanhoDoPacote();
+    }
+
+    public void setAulasPacote(Integer aulasPacote) {
+        this.aulasPacote = aulasPacote;
+    }
+
+    @PrePersist
+    void definirPacotePadrao() {
+        if (aulasPacote == null && plano != null) {
+            aulasPacote = plano.getTamanhoDoPacote();
+        }
     }
 }

@@ -1,6 +1,7 @@
 package com.carlesso.pilatesapi.service;
 
 import com.carlesso.pilatesapi.config.AppProperties;
+import com.carlesso.pilatesapi.dto.PagamentoPacoteRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoResponseDTO;
 import com.carlesso.pilatesapi.entity.Paciente;
@@ -17,6 +18,8 @@ import com.carlesso.pilatesapi.repository.PacienteRepository;
 import com.carlesso.pilatesapi.repository.PagamentoRepository;
 import com.carlesso.pilatesapi.repository.PlanoRepository;
 import com.carlesso.pilatesapi.util.PaginacaoGuard;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -94,14 +97,11 @@ public class PagamentoService {
                 .findById(dto.planoId())
                 .orElseThrow(() -> new ResourceNotFoundException("Plano não encontrado: " + dto.planoId()));
 
-        if (dto.valor().compareTo(plano.getValor()) < 0) {
-            throw new IllegalArgumentException(
-                    "Valor do pagamento (R$ %s) não pode ser menor que o valor do plano (R$ %s)"
-                            .formatted(dto.valor(), plano.getValor()));
-        }
+        int aulasPacote = aulasPacoteValidas(dto.aulasPacote(), plano);
+        BigDecimal valor = valorDaCobranca(dto.valor(), plano, aulasPacote);
 
         // O período termina na última aula do pacote (#243), e não mais no fim do mês de calendário.
-        LocalDate periodoFim = AulaService.fimDoPacote(plano, dto.periodoInicio());
+        LocalDate periodoFim = AulaService.fimDoPacote(plano, dto.periodoInicio(), aulasPacote);
 
         if (pagamentoRepository.existsByPlanoAndPeriodoInicio(plano, dto.periodoInicio())) {
             throw new ConflictException(
@@ -111,20 +111,112 @@ public class PagamentoService {
         Pagamento pagamento = new Pagamento();
         pagamento.setPaciente(paciente);
         pagamento.setPlano(plano);
-        pagamento.setValor(dto.valor());
+        pagamento.setValor(valor);
+        pagamento.setAulasPacote(aulasPacote);
         pagamento.setDataVencimento(dto.dataVencimento());
         pagamento.setPeriodoInicio(dto.periodoInicio());
         pagamento.setPeriodoFim(periodoFim);
 
         Pagamento salvo = pagamentoRepository.save(pagamento);
         log.info(
-                "Cobrança criada: pagamentoId={}, pacienteId={}, planoId={}, valor={}, vencimento={}",
+                "Cobrança criada: pagamentoId={}, pacienteId={}, planoId={}, valor={}, aulasPacote={}, vencimento={}",
                 salvo.getId(),
                 paciente.getId(),
                 plano.getId(),
                 salvo.getValor(),
+                aulasPacote,
                 salvo.getDataVencimento());
         return PagamentoResponseDTO.from(salvo);
+    }
+
+    /**
+     * Ajusta o pacote de uma cobrança ainda não paga (#262) — tipicamente a renovação que o scheduler já gerou, quando o
+     * paciente avisa que vai fazer menos sessões no mês. Recalcula o {@code periodoFim}; o início não muda.
+     *
+     * <p>Só vale para a cobrança mais recente do plano: mudar o fim de uma cobrança que já tem sucessora abriria buraco
+     * ou sobreposição entre os períodos. O lock de escrita impede que a confirmação, gerando as aulas do pacote antigo,
+     * corra junto com o ajuste.
+     *
+     * @throws ConflictException ({@code 409}) se o pagamento já foi confirmado: as aulas já foram geradas
+     * @throws BusinessException ({@code 422}) se não for a cobrança mais recente do plano
+     * @throws IllegalArgumentException ({@code 400}) com pacote maior que o do plano ou valor abaixo do plano no pacote
+     *     cheio
+     */
+    @Transactional
+    public PagamentoResponseDTO ajustarPacote(Long id, PagamentoPacoteRequestDTO dto) {
+        Pagamento pagamento = pagamentoRepository
+                .findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Pagamento não encontrado: " + id));
+
+        if (pagamento.getStatus() == StatusPagamento.PAGO) {
+            throw new ConflictException("Pagamento já confirmado: as aulas do pacote já foram geradas");
+        }
+
+        Plano plano = pagamento.getPlano();
+        boolean maisRecente = pagamentoRepository
+                .findTopByPlanoOrderByPeriodoFimDesc(plano)
+                .map(ultimo -> ultimo.getId().equals(pagamento.getId()))
+                .orElse(true);
+        if (!maisRecente) {
+            throw new BusinessException(
+                    "Só a cobrança mais recente do plano pode ter o pacote ajustado: esta já tem uma cobrança seguinte");
+        }
+
+        int aulasPacote = aulasPacoteValidas(dto.aulasPacote(), plano);
+        BigDecimal valor = valorDaCobranca(dto.valor(), plano, aulasPacote);
+
+        pagamento.setAulasPacote(aulasPacote);
+        pagamento.setValor(valor);
+        pagamento.setPeriodoFim(AulaService.fimDoPacote(plano, pagamento.getPeriodoInicio(), aulasPacote));
+        Pagamento salvo = pagamentoRepository.save(pagamento);
+
+        log.info(
+                "Pacote da cobrança ajustado: pagamentoId={}, aulasPacote={}, valor={}, periodoFim={}",
+                salvo.getId(),
+                aulasPacote,
+                valor,
+                salvo.getPeriodoFim());
+        return PagamentoResponseDTO.from(salvo);
+    }
+
+    /** Pacote informado ou, ausente, o do plano; de 1 até o pacote do plano (#262). */
+    private static int aulasPacoteValidas(Integer informado, Plano plano) {
+        int pacoteDoPlano = plano.getTamanhoDoPacote();
+        if (informado == null) {
+            return pacoteDoPlano;
+        }
+        if (informado < 1 || informado > pacoteDoPlano) {
+            throw new IllegalArgumentException(
+                    "aulasPacote (%d) deve estar entre 1 e o pacote do plano (%d)".formatted(informado, pacoteDoPlano));
+        }
+        return informado;
+    }
+
+    /**
+     * Valor informado ou, ausente, o proporcional ao pacote (#262). O mínimo igual ao valor do plano só vale para o
+     * pacote cheio: no proporcional, o valor é livre para a recepção ajustar.
+     */
+    private static BigDecimal valorDaCobranca(BigDecimal informado, Plano plano, int aulasPacote) {
+        int pacoteDoPlano = plano.getTamanhoDoPacote();
+        if (informado == null) {
+            return valorProporcional(plano, aulasPacote);
+        }
+        if (aulasPacote == pacoteDoPlano && informado.compareTo(plano.getValor()) < 0) {
+            throw new IllegalArgumentException(
+                    "Valor do pagamento (R$ %s) não pode ser menor que o valor do plano (R$ %s)"
+                            .formatted(informado, plano.getValor()));
+        }
+        return informado;
+    }
+
+    /**
+     * Valor do plano × aulas ÷ pacote do plano, em 2 casas (meio para cima). Multiplicar antes de dividir evita somar o
+     * arredondamento do valor por aula: R$ 200 × 5 ÷ 12 = R$ 83,33, e não 5 × R$ 16,67 = R$ 83,35.
+     */
+    static BigDecimal valorProporcional(Plano plano, int aulasPacote) {
+        return plano.getValor()
+                .multiply(BigDecimal.valueOf(aulasPacote))
+                .divide(BigDecimal.valueOf(plano.getTamanhoDoPacote()), 2, RoundingMode.HALF_UP);
     }
 
     /**
@@ -133,7 +225,11 @@ public class PagamentoService {
      */
     @Transactional
     public PagamentoResponseDTO pagar(Long id, LocalDate dataPagamento, FormaPagamento formaPagamento) {
-        Pagamento pagamento = encontrar(id);
+        // Mesmo lock do ajuste de pacote (#262): sem ele, a confirmação leria o pacote antigo e o UPDATE dela
+        // sobrescreveria em silêncio um ajuste feito ao mesmo tempo, gerando as aulas do pacote errado.
+        Pagamento pagamento = pagamentoRepository
+                .findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Pagamento não encontrado: " + id));
 
         if (pagamento.getStatus() == StatusPagamento.PAGO) {
             log.warn("Confirmação de pagamento rejeitada (já confirmado): pagamentoId={}", id);
@@ -257,6 +353,8 @@ public class PagamentoService {
             novoPagamento.setPaciente(plano.getPaciente());
             novoPagamento.setPlano(plano);
             novoPagamento.setValor(plano.getValor());
+            // A renovação volta ao pacote cheio, mesmo depois de um mês proporcional (#262).
+            novoPagamento.setAulasPacote(plano.getTamanhoDoPacote());
             novoPagamento.setDataVencimento(periodoInicio.plusDays(vencimentoDias));
             novoPagamento.setPeriodoInicio(periodoInicio);
             novoPagamento.setPeriodoFim(periodoFim);

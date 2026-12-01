@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import com.carlesso.pilatesapi.config.AppProperties;
+import com.carlesso.pilatesapi.dto.PagamentoPacoteRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoResponseDTO;
 import com.carlesso.pilatesapi.entity.Paciente;
@@ -42,6 +43,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class PagamentoServiceTest {
@@ -182,7 +184,7 @@ class PagamentoServiceTest {
         pagamento.setPeriodoInicio(LocalDate.now());
         pagamento.setPeriodoFim(LocalDate.now().plusMonths(1).minusDays(1));
 
-        when(pagamentoRepository.findById(1L)).thenReturn(Optional.of(pagamento));
+        when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pagamento));
         when(pagamentoRepository.save(any())).thenReturn(pagamento);
 
         PagamentoResponseDTO response = service.pagar(1L, LocalDate.now(), null);
@@ -194,7 +196,7 @@ class PagamentoServiceTest {
     @Test
     void pagar_comForma_gravaEDevolveAForma() {
         Pagamento pagamento = pagamentoPendente();
-        when(pagamentoRepository.findById(1L)).thenReturn(Optional.of(pagamento));
+        when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pagamento));
 
         PagamentoResponseDTO response = service.pagar(1L, LocalDate.of(2026, 2, 10), FormaPagamento.DINHEIRO);
 
@@ -207,7 +209,7 @@ class PagamentoServiceTest {
     @Test
     void pagar_semForma_confirmaComFormaNula() {
         Pagamento pagamento = pagamentoPendente();
-        when(pagamentoRepository.findById(1L)).thenReturn(Optional.of(pagamento));
+        when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pagamento));
 
         PagamentoResponseDTO response = service.pagar(1L, null, null);
 
@@ -239,7 +241,7 @@ class PagamentoServiceTest {
         pagamento.setPeriodoInicio(LocalDate.now());
         pagamento.setPeriodoFim(LocalDate.now().plusMonths(1).minusDays(1));
 
-        when(pagamentoRepository.findById(1L)).thenReturn(Optional.of(pagamento));
+        when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pagamento));
 
         assertThatThrownBy(() -> service.pagar(1L, null, null))
                 .isInstanceOf(ConflictException.class)
@@ -484,5 +486,202 @@ class PagamentoServiceTest {
         assertThat(response.aulasPacote()).isEqualTo(8);
         assertThat(response.aulasRealizadas()).isEqualTo(3);
         assertThat(response.aulasSemProfissional()).isEqualTo(2);
+    }
+
+    // Cobrança proporcional (#262): plano de R$ 200, 2x/semana (segunda e quarta), pacote de 8 aulas.
+
+    @Test
+    void criarPagamento_pacoteReduzidoSemValor_usaProporcionalEFechaNaQuintaAula() {
+        LocalDate inicio = LocalDate.of(2026, 3, 2); // segunda
+        var dto = new PagamentoRequestDTO(1L, 1L, null, inicio.plusDays(10), inicio, 5);
+        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
+        when(planoRepository.findById(1L)).thenReturn(Optional.of(plano));
+        ArgumentCaptor<Pagamento> captor = ArgumentCaptor.forClass(Pagamento.class);
+        when(pagamentoRepository.save(captor.capture())).thenAnswer(inv -> inv.getArgument(0));
+
+        PagamentoResponseDTO response = service.criar(dto);
+
+        // 2, 4, 9, 11 e 16 de março: a quinta aula é a segunda-feira 16.
+        assertThat(captor.getValue().getPeriodoFim()).isEqualTo(LocalDate.of(2026, 3, 16));
+        assertThat(captor.getValue().getAulasPacote()).isEqualTo(5);
+        assertThat(response.valor()).isEqualByComparingTo("125.00");
+        assertThat(response.aulasPacote()).isEqualTo(5);
+        assertThat(response.valorPorAula()).isEqualByComparingTo("25.00");
+    }
+
+    @Test
+    void criarPagamento_semValorESemPacote_usaPacoteEValorDoPlano() {
+        LocalDate inicio = LocalDate.of(2026, 3, 2);
+        var dto = new PagamentoRequestDTO(1L, 1L, null, inicio.plusDays(10), inicio, null);
+        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
+        when(planoRepository.findById(1L)).thenReturn(Optional.of(plano));
+        when(pagamentoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        PagamentoResponseDTO response = service.criar(dto);
+
+        assertThat(response.valor()).isEqualByComparingTo("200.00");
+        assertThat(response.aulasPacote()).isEqualTo(8);
+    }
+
+    @Test
+    void criarPagamento_pacoteReduzidoComValorAbaixoDoPlano_aceitaOValorInformado() {
+        LocalDate inicio = LocalDate.of(2026, 3, 2);
+        var dto = new PagamentoRequestDTO(1L, 1L, new BigDecimal("110.00"), inicio.plusDays(10), inicio, 5);
+        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
+        when(planoRepository.findById(1L)).thenReturn(Optional.of(plano));
+        when(pagamentoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThat(service.criar(dto).valor()).isEqualByComparingTo("110.00");
+    }
+
+    @Test
+    void criarPagamento_pacoteMaiorQueODoPlano_lancaIllegalArgument() {
+        LocalDate inicio = LocalDate.of(2026, 3, 2);
+        var dto = new PagamentoRequestDTO(1L, 1L, null, inicio.plusDays(10), inicio, 9);
+        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
+        when(planoRepository.findById(1L)).thenReturn(Optional.of(plano));
+
+        assertThatThrownBy(() -> service.criar(dto))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("entre 1 e o pacote do plano (8)");
+        verify(pagamentoRepository, never()).save(any());
+    }
+
+    @Test
+    void criarPagamento_pacoteCheioInformadoComValorAbaixoDoPlano_lancaIllegalArgument() {
+        LocalDate inicio = LocalDate.of(2026, 3, 2);
+        var dto = new PagamentoRequestDTO(1L, 1L, new BigDecimal("150.00"), inicio.plusDays(10), inicio, 8);
+        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
+        when(planoRepository.findById(1L)).thenReturn(Optional.of(plano));
+
+        assertThatThrownBy(() -> service.criar(dto))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("não pode ser menor que o valor do plano");
+    }
+
+    @Test
+    void valorProporcional_multiplicaAntesDeDividirParaNaoSomarArredondamento() {
+        plano.setFrequenciaSemanal(FrequenciaSemanal.TRES_VEZES);
+        plano.setDiasSemana(List.of(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY));
+
+        // R$ 200 × 5 ÷ 12 = 83,333…; arredondar o valor por aula antes daria 5 × 16,67 = 83,35.
+        assertThat(PagamentoService.valorProporcional(plano, 5)).isEqualByComparingTo("83.33");
+        assertThat(PagamentoService.valorProporcional(plano, 12)).isEqualByComparingTo("200.00");
+    }
+
+    @Test
+    void ajustarPacote_cobrancaPendenteMaisRecente_recalculaValorEPeriodo() {
+        Pagamento pendente = pagamentoPendenteDoPlano(1L, LocalDate.of(2026, 3, 2));
+        when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pendente));
+        when(pagamentoRepository.findTopByPlanoOrderByPeriodoFimDesc(plano)).thenReturn(Optional.of(pendente));
+        when(pagamentoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        PagamentoResponseDTO response = service.ajustarPacote(1L, new PagamentoPacoteRequestDTO(5, null));
+
+        assertThat(response.aulasPacote()).isEqualTo(5);
+        assertThat(response.valor()).isEqualByComparingTo("125.00");
+        assertThat(response.periodoInicio()).isEqualTo(LocalDate.of(2026, 3, 2));
+        assertThat(response.periodoFim()).isEqualTo(LocalDate.of(2026, 3, 16));
+    }
+
+    @Test
+    void ajustarPacote_devolvendoAoPacoteCheio_estendeOPeriodo() {
+        Pagamento pendente = pagamentoPendenteDoPlano(1L, LocalDate.of(2026, 3, 2));
+        pendente.setAulasPacote(5);
+        pendente.setPeriodoFim(LocalDate.of(2026, 3, 16));
+        when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pendente));
+        when(pagamentoRepository.findTopByPlanoOrderByPeriodoFimDesc(plano)).thenReturn(Optional.of(pendente));
+        when(pagamentoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        PagamentoResponseDTO response = service.ajustarPacote(1L, new PagamentoPacoteRequestDTO(8, null));
+
+        assertThat(response.valor()).isEqualByComparingTo("200.00");
+        assertThat(response.periodoFim()).isEqualTo(LocalDate.of(2026, 3, 25));
+    }
+
+    @Test
+    void ajustarPacote_pagamentoPago_lancaConflito() {
+        Pagamento pago = pagamentoPendenteDoPlano(1L, LocalDate.of(2026, 3, 2));
+        pago.setStatus(StatusPagamento.PAGO);
+        when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pago));
+
+        assertThatThrownBy(() -> service.ajustarPacote(1L, new PagamentoPacoteRequestDTO(5, null)))
+                .isInstanceOf(ConflictException.class);
+        verify(pagamentoRepository, never()).save(any());
+    }
+
+    @Test
+    void ajustarPacote_vencidoMaisRecente_permiteAjuste() {
+        Pagamento vencido = pagamentoPendenteDoPlano(1L, LocalDate.of(2026, 3, 2));
+        vencido.setStatus(StatusPagamento.VENCIDO);
+        when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(vencido));
+        when(pagamentoRepository.findTopByPlanoOrderByPeriodoFimDesc(plano)).thenReturn(Optional.of(vencido));
+        when(pagamentoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThat(service.ajustarPacote(1L, new PagamentoPacoteRequestDTO(4, new BigDecimal("90.00")))
+                        .valor())
+                .isEqualByComparingTo("90.00");
+    }
+
+    @Test
+    void ajustarPacote_cobrancaComSucessora_lancaBusinessException() {
+        Pagamento antigo = pagamentoPendenteDoPlano(1L, LocalDate.of(2026, 3, 2));
+        Pagamento seguinte = pagamentoPendenteDoPlano(2L, LocalDate.of(2026, 3, 30));
+        when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(antigo));
+        when(pagamentoRepository.findTopByPlanoOrderByPeriodoFimDesc(plano)).thenReturn(Optional.of(seguinte));
+
+        assertThatThrownBy(() -> service.ajustarPacote(1L, new PagamentoPacoteRequestDTO(5, null)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("mais recente");
+        verify(pagamentoRepository, never()).save(any());
+    }
+
+    @Test
+    void ajustarPacote_pacoteMaiorQueODoPlano_lancaIllegalArgument() {
+        Pagamento pendente = pagamentoPendenteDoPlano(1L, LocalDate.of(2026, 3, 2));
+        when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pendente));
+        when(pagamentoRepository.findTopByPlanoOrderByPeriodoFimDesc(plano)).thenReturn(Optional.of(pendente));
+
+        assertThatThrownBy(() -> service.ajustarPacote(1L, new PagamentoPacoteRequestDTO(9, null)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void ajustarPacote_pagamentoInexistente_lancaNotFound() {
+        when(pagamentoRepository.findByIdForUpdate(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.ajustarPacote(99L, new PagamentoPacoteRequestDTO(5, null)))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void gerarCobrancasFuturas_depoisDeMesProporcional_voltaAoPacoteCheio() {
+        Pagamento proporcional = pagamentoPendenteDoPlano(1L, LocalDate.now().minusDays(14));
+        proporcional.setAulasPacote(5);
+        proporcional.setPeriodoFim(LocalDate.now());
+        when(planoRepository.findByAtivoTrue()).thenReturn(List.of(plano));
+        when(pagamentoRepository.findTopByPlanoOrderByPeriodoFimDesc(plano)).thenReturn(Optional.of(proporcional));
+        ArgumentCaptor<Pagamento> captor = ArgumentCaptor.forClass(Pagamento.class);
+        when(pagamentoRepository.save(captor.capture())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.gerarCobrancasFuturas();
+
+        Pagamento renovacao = captor.getValue();
+        assertThat(renovacao.getPeriodoInicio()).isEqualTo(LocalDate.now().plusDays(1));
+        assertThat(renovacao.getAulasPacote()).isEqualTo(8);
+        assertThat(renovacao.getValor()).isEqualByComparingTo("200.00");
+    }
+
+    private Pagamento pagamentoPendenteDoPlano(Long id, LocalDate inicio) {
+        Pagamento pagamento = new Pagamento();
+        ReflectionTestUtils.setField(pagamento, "id", id);
+        pagamento.setPaciente(paciente);
+        pagamento.setPlano(plano);
+        pagamento.setValor(plano.getValor());
+        pagamento.setAulasPacote(plano.getTamanhoDoPacote());
+        pagamento.setDataVencimento(inicio.plusDays(10));
+        pagamento.setPeriodoInicio(inicio);
+        pagamento.setPeriodoFim(AulaService.fimDoPacote(plano, inicio));
+        return pagamento;
     }
 }
