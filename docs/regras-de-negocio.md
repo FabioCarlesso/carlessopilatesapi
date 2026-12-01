@@ -155,7 +155,7 @@ reduzido.
   com pacote reduzido o mínimo igual ao valor do plano não vale
 - A cobrança que o scheduler já gerou é ajustada por `PATCH /pagamentos/{id}/pacote`, enquanto não estiver paga
   (depois de paga, as aulas já existem) e só se for a cobrança mais recente do plano. O ajuste trava o pagamento
-  (`findByIdForUpdate`), como o contato de cobrança, para não correr com a confirmação
+  (`findByIdForUpdate`), e a confirmação passa a usar o mesmo lock: sem ele, o UPDATE da confirmação sobrescreveria um ajuste feito ao mesmo tempo e as aulas sairiam do pacote antigo
 - O repasse não muda: ele já divide o valor do pagamento pelas aulas dele, então R$ 250 ÷ 5 rende o mesmo por aula
   que R$ 400 ÷ 8
 

@@ -225,7 +225,11 @@ public class PagamentoService {
      */
     @Transactional
     public PagamentoResponseDTO pagar(Long id, LocalDate dataPagamento, FormaPagamento formaPagamento) {
-        Pagamento pagamento = encontrar(id);
+        // Mesmo lock do ajuste de pacote (#262): sem ele, a confirmação leria o pacote antigo e o UPDATE dela
+        // sobrescreveria em silêncio um ajuste feito ao mesmo tempo, gerando as aulas do pacote errado.
+        Pagamento pagamento = pagamentoRepository
+                .findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Pagamento não encontrado: " + id));
 
         if (pagamento.getStatus() == StatusPagamento.PAGO) {
             log.warn("Confirmação de pagamento rejeitada (já confirmado): pagamentoId={}", id);

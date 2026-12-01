@@ -184,7 +184,7 @@ class PagamentoServiceTest {
         pagamento.setPeriodoInicio(LocalDate.now());
         pagamento.setPeriodoFim(LocalDate.now().plusMonths(1).minusDays(1));
 
-        when(pagamentoRepository.findById(1L)).thenReturn(Optional.of(pagamento));
+        when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pagamento));
         when(pagamentoRepository.save(any())).thenReturn(pagamento);
 
         PagamentoResponseDTO response = service.pagar(1L, LocalDate.now(), null);
@@ -196,7 +196,7 @@ class PagamentoServiceTest {
     @Test
     void pagar_comForma_gravaEDevolveAForma() {
         Pagamento pagamento = pagamentoPendente();
-        when(pagamentoRepository.findById(1L)).thenReturn(Optional.of(pagamento));
+        when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pagamento));
 
         PagamentoResponseDTO response = service.pagar(1L, LocalDate.of(2026, 2, 10), FormaPagamento.DINHEIRO);
 
@@ -209,7 +209,7 @@ class PagamentoServiceTest {
     @Test
     void pagar_semForma_confirmaComFormaNula() {
         Pagamento pagamento = pagamentoPendente();
-        when(pagamentoRepository.findById(1L)).thenReturn(Optional.of(pagamento));
+        when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pagamento));
 
         PagamentoResponseDTO response = service.pagar(1L, null, null);
 
@@ -241,7 +241,7 @@ class PagamentoServiceTest {
         pagamento.setPeriodoInicio(LocalDate.now());
         pagamento.setPeriodoFim(LocalDate.now().plusMonths(1).minusDays(1));
 
-        when(pagamentoRepository.findById(1L)).thenReturn(Optional.of(pagamento));
+        when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pagamento));
 
         assertThatThrownBy(() -> service.pagar(1L, null, null))
                 .isInstanceOf(ConflictException.class)
