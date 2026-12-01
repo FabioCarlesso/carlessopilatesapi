@@ -77,7 +77,8 @@ public class AulaService {
         // senão, sem profissional, e a capacidade só entra em jogo quando alguém for atribuído.
         LocalTime horario = pagamento.getPlano().getHorario();
 
-        List<LocalDate> datas = datasDoPacote(pagamento.getPlano(), pagamento.getPeriodoInicio());
+        List<LocalDate> datas =
+                datasDoPacote(pagamento.getPlano(), pagamento.getPeriodoInicio(), pagamento.getAulasPacote());
         Profissional padrao = travarPadraoAtivo(pagamento.getPaciente().getProfissionalPadrao());
         List<BloqueioAgenda> feriados = bloqueioAgendaRepository.findFeriadosDiaInteiroQueIntersectam(
                 datas.get(0), datas.get(datas.size() - 1));
@@ -101,19 +102,25 @@ public class AulaService {
         return aulaRepository.saveAll(aulas);
     }
 
-    /**
-     * Datas do pacote de aulas de um pagamento que começa em {@code inicio}: as próximas ocorrências dos
-     * {@code diasSemana} do plano, a partir de {@code inicio} inclusive, até completar
-     * {@link Plano#getTamanhoDoPacote()}. A
-     * última data é o {@code periodoFim} do pagamento — geração e cálculo do período usam este único método para não
-     * divergirem.
-     */
+    /** Datas do pacote cheio do plano que começa em {@code inicio}; ver {@link #datasDoPacote(Plano, LocalDate, int)}. */
     public static List<LocalDate> datasDoPacote(Plano plano, LocalDate inicio) {
+        return datasDoPacote(plano, inicio, plano.getTamanhoDoPacote());
+    }
+
+    /**
+     * Datas de um pacote de {@code tamanho} aulas que começa em {@code inicio}: as próximas ocorrências dos
+     * {@code diasSemana} do plano, a partir de {@code inicio} inclusive. O tamanho é o da cobrança (#262) — o pacote do
+     * plano ({@link Plano#getTamanhoDoPacote()}) ou menos, no mês proporcional. A última data é o {@code periodoFim} do
+     * pagamento — geração e cálculo do período usam este único método para não divergirem.
+     */
+    public static List<LocalDate> datasDoPacote(Plano plano, LocalDate inicio, int tamanho) {
         Set<DayOfWeek> dias = plano.getDiasSemana() == null ? Set.of() : Set.copyOf(plano.getDiasSemana());
         if (dias.isEmpty()) {
             throw new BusinessException("Plano sem dias da semana não gera pacote de aulas");
         }
-        int tamanho = plano.getTamanhoDoPacote();
+        if (tamanho < 1) {
+            throw new IllegalArgumentException("O pacote precisa ter ao menos uma aula");
+        }
         List<LocalDate> datas = new ArrayList<>(tamanho);
         LocalDate data = inicio;
         while (datas.size() < tamanho) {
@@ -125,9 +132,14 @@ public class AulaService {
         return datas;
     }
 
-    /** Último dia do pacote que começa em {@code inicio}: o {@code periodoFim} do pagamento. */
+    /** Último dia do pacote cheio do plano que começa em {@code inicio}. */
     public static LocalDate fimDoPacote(Plano plano, LocalDate inicio) {
-        List<LocalDate> datas = datasDoPacote(plano, inicio);
+        return fimDoPacote(plano, inicio, plano.getTamanhoDoPacote());
+    }
+
+    /** Último dia do pacote de {@code tamanho} aulas que começa em {@code inicio}: o {@code periodoFim} do pagamento. */
+    public static LocalDate fimDoPacote(Plano plano, LocalDate inicio, int tamanho) {
+        List<LocalDate> datas = datasDoPacote(plano, inicio, tamanho);
         return datas.get(datas.size() - 1);
     }
 

@@ -210,6 +210,24 @@ class AulaServiceTest {
     }
 
     @Test
+    void gerarAulas_cobrancaProporcional_geraSoOPacoteDaCobranca() {
+        pagamentoPago.setAulasPacote(5); // #262: 5 das 8 aulas do plano
+        when(aulaRepository.existsByPacienteAndData(any(), any())).thenReturn(false);
+        when(aulaRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
+
+        List<Aula> aulas = service.gerarAulas(pagamentoPago);
+
+        assertThat(aulas)
+                .extracting(Aula::getData)
+                .containsExactly(
+                        LocalDate.of(2025, 2, 3),
+                        LocalDate.of(2025, 2, 5),
+                        LocalDate.of(2025, 2, 10),
+                        LocalDate.of(2025, 2, 12),
+                        LocalDate.of(2025, 2, 17));
+    }
+
+    @Test
     void gerarAulas_naoDuplicaAulasExistentes() {
         // Simula que segunda dia 3 já existe
         when(aulaRepository.existsByPacienteAndData(paciente, LocalDate.of(2025, 2, 3)))
@@ -287,6 +305,26 @@ class AulaServiceTest {
         plano.setTipo(TipoPagamento.TRIMESTRAL);
 
         assertThat(AulaService.datasDoPacote(plano, LocalDate.of(2025, 2, 1))).hasSize(24);
+    }
+
+    @Test
+    void datasDoPacote_comTamanhoDaCobranca_geraSoAsPrimeirasDatas() {
+        Plano plano = new Plano();
+        plano.setTipo(TipoPagamento.MENSAL);
+        plano.setFrequenciaSemanal(FrequenciaSemanal.DUAS_VEZES);
+        plano.setDiasSemana(List.of(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY));
+
+        // Mês proporcional (#262): 5 das 8 aulas, as primeiras a partir do início.
+        assertThat(AulaService.datasDoPacote(plano, LocalDate.of(2026, 3, 2), 5))
+                .containsExactly(
+                        LocalDate.of(2026, 3, 2),
+                        LocalDate.of(2026, 3, 4),
+                        LocalDate.of(2026, 3, 9),
+                        LocalDate.of(2026, 3, 11),
+                        LocalDate.of(2026, 3, 16));
+        assertThat(AulaService.fimDoPacote(plano, LocalDate.of(2026, 3, 2), 5)).isEqualTo(LocalDate.of(2026, 3, 16));
+        assertThatThrownBy(() -> AulaService.datasDoPacote(plano, LocalDate.of(2026, 3, 2), 0))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
