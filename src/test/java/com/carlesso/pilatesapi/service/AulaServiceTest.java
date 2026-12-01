@@ -967,6 +967,168 @@ class AulaServiceTest {
         verify(aulaRepository, never()).saveAndFlush(any());
     }
 
+    // Reserva de horário (#263): plano de R$ 400, 2x/semana; fevereiro/2025 com 8 aulas (seg e qua).
+
+    @Test
+    void gerarAulas_comReserva_marcaAsDatasDaAusenciaERateiaOValorPorPeso() {
+        plano.setValor(new BigDecimal("400.00"));
+        pagamentoPago.setValor(new BigDecimal("355.00"));
+        // 17, 19 e 24/02: 3 reservadas; 3, 5, 10, 12 e 26/02: 5 normais.
+        pagamentoPago.definirReserva(LocalDate.of(2025, 2, 17), LocalDate.of(2025, 2, 24), new BigDecimal("70.00"));
+        when(aulaRepository.existsByPacienteAndData(any(), any())).thenReturn(false);
+        when(aulaRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
+
+        List<Aula> aulas = service.gerarAulas(pagamentoPago);
+
+        assertThat(aulas).hasSize(8);
+        assertThat(aulas.stream().filter(Aula::isReservada).map(Aula::getData))
+                .containsExactly(LocalDate.of(2025, 2, 17), LocalDate.of(2025, 2, 19), LocalDate.of(2025, 2, 24));
+        assertThat(aulas.stream().filter(Aula::isReservada)).allSatisfy(a -> {
+            assertThat(a.isRealizada()).isTrue();
+            assertThat(a.isFeriado()).isFalse();
+            assertThat(a.getValorBase()).isEqualByComparingTo("35.00");
+        });
+        assertThat(aulas.stream().filter(a -> !a.isReservada())).allSatisfy(a -> {
+            assertThat(a.isRealizada()).isFalse();
+            assertThat(a.getValorBase()).isEqualByComparingTo("50.00");
+        });
+        assertThat(aulas.stream().map(Aula::getValorBase).reduce(BigDecimal.ZERO, BigDecimal::add))
+                .isEqualByComparingTo("355.00");
+    }
+
+    @Test
+    void gerarAulas_dataReservadaNumFeriado_continuaReservada() {
+        BloqueioAgenda feriado = new BloqueioAgenda();
+        feriado.setDataInicio(LocalDate.of(2025, 2, 17));
+        feriado.setDataFim(LocalDate.of(2025, 2, 17));
+        pagamentoPago.definirReserva(LocalDate.of(2025, 2, 17), LocalDate.of(2025, 2, 17), new BigDecimal("70.00"));
+        when(bloqueioAgendaRepository.findFeriadosDiaInteiroQueIntersectam(any(), any()))
+                .thenReturn(List.of(feriado));
+        when(aulaRepository.existsByPacienteAndData(any(), any())).thenReturn(false);
+        when(aulaRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
+
+        Aula dia17 = service.gerarAulas(pagamentoPago).stream()
+                .filter(a -> a.getData().equals(LocalDate.of(2025, 2, 17)))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(dia17.isReservada()).isTrue();
+        assertThat(dia17.isFeriado()).isFalse();
+    }
+
+    @Test
+    void gerarAulas_semReserva_rateiaIgualComOsCentavosNaUltima() {
+        pagamentoPago.setValor(new BigDecimal("100.00"));
+        pagamentoPago.setAulasPacote(3);
+        when(aulaRepository.existsByPacienteAndData(any(), any())).thenReturn(false);
+        when(aulaRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
+
+        List<Aula> aulas = service.gerarAulas(pagamentoPago);
+
+        assertThat(aulas)
+                .extracting(Aula::getValorBase)
+                .containsExactly(new BigDecimal("33.33"), new BigDecimal("33.33"), new BigDecimal("33.34"));
+    }
+
+    @Test
+    void gerarAulas_reservadaComPadrao_disputaAVagaNoHorario() {
+        Profissional padrao = profissionalAtivo(7L, "Camila");
+        paciente.setProfissionalPadrao(padrao);
+        plano.setHorario(LocalTime.of(8, 0));
+        pagamentoPago.definirReserva(LocalDate.of(2025, 2, 3), LocalDate.of(2025, 2, 28), new BigDecimal("70.00"));
+        when(profissionalRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(padrao));
+        when(aulaRepository.existsByPacienteAndData(any(), any())).thenReturn(false);
+        when(aulaRepository.countConcorrentesDoProfissional(eq(7L), any(), any(), any(), eq(-1L)))
+                .thenReturn(3L);
+        when(aulaRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
+
+        List<Aula> aulas = service.gerarAulas(pagamentoPago);
+
+        // Diferente da de feriado, a reservada guarda o horário: com o padrão lotado, nasce sem profissional.
+        assertThat(aulas).allSatisfy(a -> {
+            assertThat(a.isReservada()).isTrue();
+            assertThat(a.getProfissional()).isNull();
+        });
+    }
+
+    @Test
+    void converterReserva_voltaAPendenteComONovoValorBase() {
+        Aula aula = aulaPendente();
+        aula.marcarReservada();
+        aula.setValorBase(new BigDecimal("35.00"));
+
+        service.converterReserva(aula, new BigDecimal("50.00"));
+
+        assertThat(aula.isReservada()).isFalse();
+        assertThat(aula.isRealizada()).isFalse();
+        assertThat(aula.getValorBase()).isEqualByComparingTo("50.00");
+    }
+
+    @Test
+    void converterReserva_horarioLotado_lancaConflictSemConverter() {
+        Aula aula = aulaPendente();
+        aula.setHorario(LocalTime.of(8, 0));
+        aula.setProfissional(profissionalAtivo(7L, "Camila"));
+        aula.marcarReservada();
+        when(aulaRepository.countConcorrentesDoProfissional(eq(7L), any(), any(), any(), any()))
+                .thenReturn(3L);
+
+        assertThatThrownBy(() -> service.converterReserva(aula, new BigDecimal("50.00")))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("capacidade por horário é 3");
+        assertThat(aula.isReservada()).isTrue();
+    }
+
+    @Test
+    void converterReserva_aulaNaoReservada_lancaConflict() {
+        assertThatThrownBy(() -> service.converterReserva(aulaPendente(), BigDecimal.TEN))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("reservada");
+    }
+
+    @Test
+    void realizarERemarcar_aulaReservada_lancamConflictPedindoAConversao() {
+        Aula aula = aulaPendente();
+        aula.marcarReservada();
+        when(aulaRepository.findByIdAndPacienteAtivoTrue(1L)).thenReturn(Optional.of(aula));
+
+        assertThatThrownBy(() -> service.realizarAula(1L, null))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("converter-reserva");
+        assertThatThrownBy(() -> service.remarcar(1L, LocalDate.of(2025, 2, 4), null))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("converter-reserva");
+    }
+
+    @Test
+    void atribuirProfissional_aulaReservada_aceitaATrocaConferindoAVaga() {
+        Aula aula = aulaPendente();
+        aula.setHorario(LocalTime.of(8, 0));
+        aula.marcarReservada();
+        Profissional novo = profissionalAtivo(2L, "Bia");
+        when(aulaRepository.findByIdAndPacienteAtivoTrue(1L)).thenReturn(Optional.of(aula));
+        when(profissionalRepository.findById(2L)).thenReturn(Optional.of(novo));
+        when(aulaRepository.countConcorrentesDoProfissional(eq(2L), any(), any(), any(), any()))
+                .thenReturn(3L);
+
+        assertThatThrownBy(() -> service.atribuirProfissional(1L, 2L))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("capacidade");
+
+        when(aulaRepository.countConcorrentesDoProfissional(eq(2L), any(), any(), any(), any()))
+                .thenReturn(2L);
+        service.atribuirProfissional(1L, 2L);
+        assertThat(aula.getProfissional()).isEqualTo(novo);
+    }
+
+    @Test
+    void contarDatasReservadas_contaAsDatasDoPacoteNoPeriodo() {
+        assertThat(AulaService.contarDatasReservadas(pagamentoPago)).isZero();
+        pagamentoPago.definirReserva(LocalDate.of(2025, 2, 17), LocalDate.of(2025, 3, 31), new BigDecimal("70.00"));
+        // 17, 19, 24 e 26/02: o pacote termina em 26/02.
+        assertThat(AulaService.contarDatasReservadas(pagamentoPago)).isEqualTo(4);
+    }
+
     private Aula aulaPendente() {
         Aula aula = new Aula();
         aula.setPaciente(paciente);

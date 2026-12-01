@@ -146,7 +146,9 @@ public class PagamentoController {
                     """
                     Cria um novo pagamento com status PENDENTE. `aulasPacote` ausente usa o pacote do plano; menor, faz
                     a cobrança proporcional do mês (#262), e `valor` ausente usa o proporcional (valor do plano ×
-                    aulasPacote ÷ pacote do plano, em 2 casas). O período termina na última aula do pacote.""")
+                    aulasPacote ÷ pacote do plano, em 2 casas). Com `reservaInicio`/`reservaFim` (#263), as datas do
+                    pacote no período de ausência viram aulas reservadas, e o valor sugerido cobra o percentual da
+                    reserva por elas. O período termina na última aula do pacote.""")
     @ApiResponses({
         @ApiResponse(responseCode = "201", description = "Pagamento criado com sucesso"),
         @ApiResponse(
@@ -155,7 +157,9 @@ public class PagamentoController {
                         + " pacote cheio"),
         @ApiResponse(responseCode = "404", description = "Paciente ou plano não encontrado"),
         @ApiResponse(responseCode = "409", description = "Pagamento duplicado para o período"),
-        @ApiResponse(responseCode = "422", description = "Paciente inativo")
+        @ApiResponse(
+                responseCode = "422",
+                description = "Paciente inativo ou período de ausência sem nenhuma aula do pacote")
     })
     @PostMapping
     public ResponseEntity<PagamentoResponseDTO> criar(
@@ -222,7 +226,9 @@ public class PagamentoController {
                     Muda as aulas do pacote de uma cobrança ainda não paga (#262) — o mês com menos sessões, como o do
                     paciente que vai viajar. `aulasPacote` vai de 1 até o pacote do plano; `valor` ausente usa o
                     proporcional (valor do plano × aulasPacote ÷ pacote do plano, em 2 casas). O `periodoFim` é
-                    recalculado para a última aula do novo pacote. Só vale para a cobrança mais recente do plano.""")
+                    recalculado para a última aula do novo pacote. Só vale para a cobrança mais recente do plano. É
+                    substituição completa: `reservaInicio`/`reservaFim` (#263) definem a reserva, e sem eles a cobrança
+                    fica sem reserva.""")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Pacote ajustado"),
         @ApiResponse(
@@ -231,7 +237,10 @@ public class PagamentoController {
                         + " abaixo do plano com o pacote cheio"),
         @ApiResponse(responseCode = "404", description = "Pagamento não encontrado"),
         @ApiResponse(responseCode = "409", description = "Pagamento já confirmado: as aulas já foram geradas"),
-        @ApiResponse(responseCode = "422", description = "Não é a cobrança mais recente do plano")
+        @ApiResponse(
+                responseCode = "422",
+                description = "Não é a cobrança mais recente do plano, é complemento, ou o período de ausência não"
+                        + " contém aula do pacote")
     })
     @PatchMapping("/{id}/pacote")
     public ResponseEntity<PagamentoResponseDTO> ajustarPacote(

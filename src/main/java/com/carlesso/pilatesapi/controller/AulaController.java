@@ -5,8 +5,11 @@ import com.carlesso.pilatesapi.dto.AtendimentoResponseDTO;
 import com.carlesso.pilatesapi.dto.AulaProfissionalRequestDTO;
 import com.carlesso.pilatesapi.dto.AulaRemarcacaoRequestDTO;
 import com.carlesso.pilatesapi.dto.AulaResponseDTO;
+import com.carlesso.pilatesapi.dto.ConversaoReservaRequestDTO;
+import com.carlesso.pilatesapi.dto.ConversaoReservaResponseDTO;
 import com.carlesso.pilatesapi.service.AtendimentoService;
 import com.carlesso.pilatesapi.service.AulaService;
+import com.carlesso.pilatesapi.service.PagamentoService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -30,10 +33,13 @@ public class AulaController {
 
     private final AulaService service;
     private final AtendimentoService atendimentoService;
+    private final PagamentoService pagamentoService;
 
-    public AulaController(AulaService service, AtendimentoService atendimentoService) {
+    public AulaController(
+            AulaService service, AtendimentoService atendimentoService, PagamentoService pagamentoService) {
         this.service = service;
         this.atendimentoService = atendimentoService;
+        this.pagamentoService = pagamentoService;
     }
 
     @Operation(
@@ -165,6 +171,28 @@ public class AulaController {
             @Parameter(description = "ID da aula") @PathVariable Long id,
             @RequestBody @Valid AulaRemarcacaoRequestDTO dto) {
         return ResponseEntity.ok(service.remarcar(id, dto.data(), dto.horario()));
+    }
+
+    @Operation(
+            summary = "Converter aula reservada em aula normal",
+            description =
+                    """
+                    O paciente ausente voltou antes e quer usar um horário reservado (#263). A aula volta a ser normal
+                    e pendente, e nasce uma cobrança COMPLEMENTO, PENDENTE, com a diferença para a aula cheia:
+                    `valor base da aula × (100 − percentual da reserva) ÷ percentual` (R$ 35 a 70% → R$ 15), ou o
+                    `valorComplemento` informado. A capacidade do horário é conferida de novo. Área de cobrança:
+                    `ADMIN`, `RECEPCAO` e `FINANCEIRO`.""")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "Aula convertida e cobrança complementar criada"),
+        @ApiResponse(responseCode = "400", description = "valorComplemento menor ou igual a zero"),
+        @ApiResponse(responseCode = "404", description = "Aula não encontrada ou de paciente inativo"),
+        @ApiResponse(responseCode = "409", description = "Aula não está reservada ou o horário não tem mais vaga")
+    })
+    @PatchMapping("/{id}/converter-reserva")
+    public ResponseEntity<ConversaoReservaResponseDTO> converterReserva(
+            @Parameter(description = "ID da aula") @PathVariable Long id,
+            @RequestBody(required = false) @Valid ConversaoReservaRequestDTO dto) {
+        return ResponseEntity.ok(pagamentoService.converterReserva(id, dto != null ? dto.valorComplemento() : null));
     }
 
     @Operation(

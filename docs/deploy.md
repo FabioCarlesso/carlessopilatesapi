@@ -158,6 +158,7 @@ JAVA_HOME=/caminho/para/jdk21 mvn spring-boot:run
 | `APP_REFRESH_TOKEN_CRON_LIMPEZA` | `0 30 3 * * *` | Cron expression da limpeza diária de refresh tokens vencidos ou revogados |
 | `APP_METRICS_SCRAPE_TOKEN` | - | Credencial fixa (mín. 32 caracteres) aceita só em `/actuator/prometheus` para o scrape do Prometheus; vazia, o endpoint exige JWT de `ADMIN` |
 | `APP_COBRANCA_VENCIMENTO_DIAS` | `10` | Dias somados ao início do período para definir o vencimento das cobranças geradas |
+| `APP_COBRANCA_PERCENTUAL_RESERVA` | `70` | Percentual do valor da sessão cobrado por aula reservada na ausência do paciente (#263), entre 1 e 100. Cada cobrança guarda o percentual com que foi criada |
 | `APP_AGENDA_DURACAO_AULA_MINUTOS` | `60` | Duração fixa de cada aula, em minutos (1 a 720); define a janela em que duas aulas do mesmo profissional disputam o horário |
 | `APP_AGENDA_CAPACIDADE_POR_HORARIO` | `3` | Quantas aulas um profissional atende ao mesmo tempo; acima disso, atribuir profissional ou remarcar retorna `409` |
 | `APP_PAGINACAO_TAMANHO_PADRAO` | `10` | Tamanho padrão de página nas listagens paginadas (quando a requisição não informa `size`) |

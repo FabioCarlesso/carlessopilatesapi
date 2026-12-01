@@ -3,6 +3,9 @@ package com.carlesso.pilatesapi.dto;
 import com.carlesso.pilatesapi.entity.Pagamento;
 import com.carlesso.pilatesapi.entity.enums.FormaPagamento;
 import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
+import com.carlesso.pilatesapi.entity.enums.TipoCobranca;
+import com.carlesso.pilatesapi.service.AulaService;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -22,7 +25,16 @@ public record PagamentoResponseDTO(
         int aulasPacote,
         BigDecimal valorPorAula,
         long aulasRealizadas,
-        long aulasSemProfissional) {
+        long aulasSemProfissional,
+        @Schema(description = "PACOTE ou COMPLEMENTO da conversão de uma aula reservada (#263)") TipoCobranca tipo,
+        @Schema(description = "Período de ausência da cobrança (#263); nulo sem reserva") LocalDate reservaInicio,
+        LocalDate reservaFim,
+        @Schema(description = "Datas do pacote que caem no período de ausência: as aulas reservadas (#263)")
+                int aulasReservadas,
+        @Schema(description = "Percentual do valor da sessão cobrado por aula reservada (#263); nulo sem reserva")
+                BigDecimal percentualReserva,
+        @Schema(description = "Aula convertida cuja diferença esta cobrança COMPLEMENTO cobra (#263)")
+                Long aulaComplementoId) {
 
     /** Sem contadores: para o pagamento que ainda não tem aulas (recém-criado ou pendente). */
     public static PagamentoResponseDTO from(Pagamento pagamento) {
@@ -51,7 +63,56 @@ public record PagamentoResponseDTO(
                 pagamento.getAulasPacote(),
                 valorPorAula(pagamento),
                 aulasRealizadas,
-                aulasSemProfissional);
+                aulasSemProfissional,
+                pagamento.getTipo(),
+                pagamento.getReservaInicio(),
+                pagamento.getReservaFim(),
+                AulaService.contarDatasReservadas(pagamento),
+                pagamento.getPercentualReserva(),
+                pagamento.getAulaComplemento() != null
+                        ? pagamento.getAulaComplemento().getId()
+                        : null);
+    }
+
+    /** Cobrança de pacote sem reserva: o formato anterior à #263. */
+    public PagamentoResponseDTO(
+            Long id,
+            Long pacienteId,
+            String pacienteNome,
+            Long planoId,
+            BigDecimal valor,
+            StatusPagamento status,
+            LocalDate dataPagamento,
+            FormaPagamento formaPagamento,
+            LocalDate dataVencimento,
+            LocalDate periodoInicio,
+            LocalDate periodoFim,
+            int aulasPacote,
+            BigDecimal valorPorAula,
+            long aulasRealizadas,
+            long aulasSemProfissional) {
+        this(
+                id,
+                pacienteId,
+                pacienteNome,
+                planoId,
+                valor,
+                status,
+                dataPagamento,
+                formaPagamento,
+                dataVencimento,
+                periodoInicio,
+                periodoFim,
+                aulasPacote,
+                valorPorAula,
+                aulasRealizadas,
+                aulasSemProfissional,
+                TipoCobranca.PACOTE,
+                null,
+                null,
+                0,
+                null,
+                null);
     }
 
     private static BigDecimal valorPorAula(Pagamento pagamento) {

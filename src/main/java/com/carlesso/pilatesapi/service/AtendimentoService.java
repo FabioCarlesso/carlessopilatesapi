@@ -88,6 +88,12 @@ public class AtendimentoService {
         if (aula.isFeriado()) {
             throw new BusinessException("Aula de feriado não aceita atendimento");
         }
+        // A aula reservada (#263) guarda o horário do paciente ausente: para atendê-lo, converta-a antes, o que cobra a
+        // diferença do percentual da reserva.
+        if (aula.isReservada()) {
+            throw new BusinessException("Aula reservada não aceita atendimento: converta-a em aula normal antes (PATCH"
+                    + " /aulas/{id}/converter-reserva)");
+        }
 
         Optional<SessaoPilates> existente = sessaoRepository.findByAulaId(aulaId);
         if (existente.isPresent()) {

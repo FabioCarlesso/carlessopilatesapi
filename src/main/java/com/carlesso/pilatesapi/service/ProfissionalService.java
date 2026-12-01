@@ -235,8 +235,12 @@ public class ProfissionalService {
             throw new BusinessException("Pagamento sem aulas geradas: " + aula.getPagamentoId());
         }
 
-        BigDecimal valorBaseAula =
-                aula.getValorPagamento().divide(BigDecimal.valueOf(quantidadeAulasPagamento), 6, RoundingMode.HALF_UP);
+        // A aula gerada depois da #263 guarda a parte do pagamento que ela representa (a reservada vale menos que a
+        // normal); a anterior divide o valor do pagamento igualmente pelas aulas dele, como sempre.
+        BigDecimal valorBaseAula = aula.getValorBase() != null
+                ? aula.getValorBase()
+                : aula.getValorPagamento()
+                        .divide(BigDecimal.valueOf(quantidadeAulasPagamento), 6, RoundingMode.HALF_UP);
         BigDecimal valorProfissional = valorBaseAula
                 .multiply(percentualPagamentoAula)
                 .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);

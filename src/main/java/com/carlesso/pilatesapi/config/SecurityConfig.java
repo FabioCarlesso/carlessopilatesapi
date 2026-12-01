@@ -134,6 +134,10 @@ public class SecurityConfig {
                         // PATCH /aulas/{id}/realizar, mas não lê nem escreve evolução. Antes da regra de /aulas/**.
                         .requestMatchers("/aulas/*/atendimento")
                         .hasAnyRole(CLINICA)
+                        // Conversão de aula reservada (#263): gera a cobrança complementar, então é da área de
+                        // cobrança, e não da agenda. Antes da regra de /aulas/**.
+                        .requestMatchers(HttpMethod.PATCH, "/aulas/*/converter-reserva")
+                        .hasAnyRole(COBRANCA)
                         // Dados clínicos que moram debaixo de /pacientes: o histórico de pontos de dor (#249) e o
                         // prontuário em PDF (#250). Antes da regra de /pacientes/**, que é da equipe toda e liberaria a
                         // recepção e o financeiro. A evolução avulsa (/evolucoes-sessao/{id}/pdf) já cai na regra

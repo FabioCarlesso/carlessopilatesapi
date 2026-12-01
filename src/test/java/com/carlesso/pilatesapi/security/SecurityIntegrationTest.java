@@ -1072,6 +1072,24 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
     }
 
     @Test
+    void aulasConverterReserva_comFinanceiroERecepcao_passaPelaAutorizacao() throws Exception {
+        // #263: a conversão gera cobrança, então é da área de cobrança — inclusive do FINANCEIRO, que não tem a agenda.
+        for (Role papel : List.of(Role.FINANCEIRO, Role.RECEPCAO)) {
+            User user = criarUsuario("converter-reserva-" + papel.name().toLowerCase() + "@email.com", papel);
+            mvc.perform(patch("/aulas/999999/converter-reserva").header(HttpHeaders.AUTHORIZATION, bearer(user)))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    void aulasConverterReserva_comProfissional_deveRetornar403() throws Exception {
+        User user = criarUsuario("converter-reserva-profissional@email.com", Role.PROFISSIONAL);
+
+        mvc.perform(patch("/aulas/999999/converter-reserva").header(HttpHeaders.AUTHORIZATION, bearer(user)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void pagamentosAjustarPacote_comRecepcao_passaPelaAutorizacao() throws Exception {
         User user = criarUsuario("pagamentos-pacote-recepcao@email.com", Role.RECEPCAO);
 

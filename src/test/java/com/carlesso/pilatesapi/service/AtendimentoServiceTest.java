@@ -127,6 +127,17 @@ class AtendimentoServiceTest {
     }
 
     @Test
+    void registrar_aulaReservada_recusaCom422PedindoAConversao() {
+        aula.marcarReservada();
+        when(aulaService.encontrar(1L)).thenReturn(aula);
+
+        assertThatThrownBy(() -> service.registrar(1L, null))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("converter-reserva");
+        verifyNoInteractions(sessaoRepository, evolucaoService);
+    }
+
+    @Test
     void registrar_aulaInexistente_propagaO404() {
         when(aulaService.encontrar(9L)).thenThrow(new ResourceNotFoundException("Aula não encontrada: 9"));
 
