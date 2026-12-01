@@ -9,6 +9,7 @@ import com.carlesso.pilatesapi.entity.Pagamento;
 import com.carlesso.pilatesapi.entity.Plano;
 import com.carlesso.pilatesapi.entity.enums.FrequenciaSemanal;
 import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
+import com.carlesso.pilatesapi.entity.enums.TipoCobranca;
 import com.carlesso.pilatesapi.entity.enums.TipoPagamento;
 import com.carlesso.pilatesapi.repository.PacienteRepository;
 import com.carlesso.pilatesapi.repository.PagamentoRepository;
@@ -257,6 +258,37 @@ class CobrancaSchedulerIntegrationTest extends PostgresTestcontainerSupport {
         int gerados = pagamentoService.gerarCobrancasFuturas();
 
         assertThat(gerados).isEqualTo(0);
+    }
+
+    @Test
+    void gerarCobrancasFuturas_complementoNaoServeDeBaseParaARenovacao() {
+        // #263: o complemento de uma aula convertida não é período do plano, mesmo terminando depois do pacote.
+        Paciente paciente = pacienteRepository.save(paciente("Ana", "ana@email.com", "11122233344", true));
+        Plano plano = planoRepository.save(plano(paciente));
+        pagamentoRepository.save(pagamento(
+                paciente,
+                plano,
+                StatusPagamento.PAGO,
+                LocalDate.now(),
+                LocalDate.now().minusDays(25),
+                LocalDate.now().plusDays(2)));
+        Pagamento complemento = pagamento(
+                paciente,
+                plano,
+                StatusPagamento.PENDENTE,
+                LocalDate.now().plusDays(10),
+                LocalDate.now().plusDays(30),
+                LocalDate.now().plusDays(30));
+        complemento.setTipo(TipoCobranca.COMPLEMENTO);
+        complemento.setAulasPacote(1);
+        pagamentoRepository.save(complemento);
+
+        scheduler.gerarCobrancasFuturas();
+
+        assertThat(pagamentoRepository.findAll())
+                .filteredOn(p -> p.getTipo() == TipoCobranca.PACOTE)
+                .extracting(Pagamento::getPeriodoInicio)
+                .contains(LocalDate.now().plusDays(3));
     }
 
     @Test

@@ -328,6 +328,26 @@ class ProfissionalServiceTest {
     }
 
     @Test
+    void gerarRelatorioPagamento_aulaComValorBase_usaOValorDaAulaEmVezDoRateioIgual() {
+        // Cobrança mista da #263: R$ 355 em 5 aulas normais (R$ 50) e 3 reservadas (R$ 35). O rateio igual daria
+        // R$ 355 ÷ 8 = R$ 44,375 para todas.
+        Profissional profissional = profissional();
+        var normal = aulaRelatorio(10L, LocalDate.of(2025, 2, 3), 5L, new BigDecimal("50.00"));
+        var reservada = aulaRelatorio(11L, LocalDate.of(2025, 2, 5), 5L, new BigDecimal("35.00"));
+        when(repository.findById(1L)).thenReturn(Optional.of(profissional));
+        when(aulaRepository.findRelatorioPagamentoByProfissionalIdAndPeriodo(
+                        1L, LocalDate.of(2025, 2, 1), LocalDate.of(2025, 2, 28)))
+                .thenReturn(List.of(normal, reservada));
+
+        var relatorio = service.gerarRelatorioPagamento(1L, LocalDate.of(2025, 2, 1), LocalDate.of(2025, 2, 28));
+
+        assertThat(relatorio.aulas().get(0).valorBaseAula()).isEqualByComparingTo("50.00");
+        assertThat(relatorio.aulas().get(0).valorProfissional()).isEqualByComparingTo("22.50");
+        assertThat(relatorio.aulas().get(1).valorBaseAula()).isEqualByComparingTo("35.00");
+        assertThat(relatorio.aulas().get(1).valorProfissional()).isEqualByComparingTo("15.75");
+    }
+
+    @Test
     void gerarRelatorioPagamento_deveAgruparPagamentosUnicos() {
         Profissional profissional = profissional();
         var aulaPagamentoA1 = aulaRelatorio(10L, LocalDate.of(2025, 2, 3), 5L);
@@ -368,7 +388,22 @@ class ProfissionalServiceTest {
     }
 
     private ProfissionalPagamentoAulaProjection aulaRelatorio(Long aulaId, LocalDate data, Long pagamentoId) {
+        return aulaRelatorio(aulaId, data, pagamentoId, null);
+    }
+
+    private ProfissionalPagamentoAulaProjection aulaRelatorio(
+            Long aulaId, LocalDate data, Long pagamentoId, BigDecimal valorBase) {
         return new ProfissionalPagamentoAulaProjection() {
+            @Override
+            public BigDecimal getValorBase() {
+                return valorBase;
+            }
+
+            @Override
+            public Boolean getReservada() {
+                return valorBase != null;
+            }
+
             @Override
             public Long getAulaId() {
                 return aulaId;

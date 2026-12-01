@@ -1,14 +1,17 @@
 package com.carlesso.pilatesapi.service;
 
 import com.carlesso.pilatesapi.config.AppProperties;
+import com.carlesso.pilatesapi.dto.ConversaoReservaResponseDTO;
 import com.carlesso.pilatesapi.dto.PagamentoPacoteRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoResponseDTO;
+import com.carlesso.pilatesapi.entity.Aula;
 import com.carlesso.pilatesapi.entity.Paciente;
 import com.carlesso.pilatesapi.entity.Pagamento;
 import com.carlesso.pilatesapi.entity.Plano;
 import com.carlesso.pilatesapi.entity.enums.FormaPagamento;
 import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
+import com.carlesso.pilatesapi.entity.enums.TipoCobranca;
 import com.carlesso.pilatesapi.exception.BusinessException;
 import com.carlesso.pilatesapi.exception.ConflictException;
 import com.carlesso.pilatesapi.exception.ResourceNotFoundException;
@@ -20,7 +23,9 @@ import com.carlesso.pilatesapi.repository.PlanoRepository;
 import com.carlesso.pilatesapi.util.PaginacaoGuard;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +33,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -41,6 +48,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class PagamentoService {
 
     private static final Logger log = LoggerFactory.getLogger(PagamentoService.class);
+
+    private static final BigDecimal CEM = BigDecimal.valueOf(100);
 
     /**
      * Campos aceitos em {@code sort} na listagem global. Sem a lista, um campo inexistente chegaria ao Spring Data como
@@ -65,7 +74,9 @@ public class PagamentoService {
     private final AulaRepository aulaRepository;
     private final AppProperties appProperties;
     private final BusinessMetrics businessMetrics;
+    private final Clock relogio;
 
+    @Autowired
     public PagamentoService(
             PagamentoRepository pagamentoRepository,
             PacienteRepository pacienteRepository,
@@ -73,7 +84,29 @@ public class PagamentoService {
             AulaService aulaService,
             AulaRepository aulaRepository,
             AppProperties appProperties,
-            BusinessMetrics businessMetrics) {
+            BusinessMetrics businessMetrics,
+            @Value("${app.fuso-horario:America/Sao_Paulo}") String fusoHorario) {
+        this(
+                pagamentoRepository,
+                pacienteRepository,
+                planoRepository,
+                aulaService,
+                aulaRepository,
+                appProperties,
+                businessMetrics,
+                Clock.system(ZoneId.of(fusoHorario)));
+    }
+
+    PagamentoService(
+            PagamentoRepository pagamentoRepository,
+            PacienteRepository pacienteRepository,
+            PlanoRepository planoRepository,
+            AulaService aulaService,
+            AulaRepository aulaRepository,
+            AppProperties appProperties,
+            BusinessMetrics businessMetrics,
+            Clock relogio) {
+        this.relogio = relogio;
         this.pagamentoRepository = pagamentoRepository;
         this.pacienteRepository = pacienteRepository;
         this.planoRepository = planoRepository;
@@ -98,12 +131,13 @@ public class PagamentoService {
                 .orElseThrow(() -> new ResourceNotFoundException("Plano não encontrado: " + dto.planoId()));
 
         int aulasPacote = aulasPacoteValidas(dto.aulasPacote(), plano);
-        BigDecimal valor = valorDaCobranca(dto.valor(), plano, aulasPacote);
+        Reserva reserva = reservaValida(dto.reservaInicio(), dto.reservaFim(), plano, dto.periodoInicio(), aulasPacote);
+        BigDecimal valor = valorDaCobranca(dto.valor(), plano, aulasPacote, reserva);
 
         // O período termina na última aula do pacote (#243), e não mais no fim do mês de calendário.
         LocalDate periodoFim = AulaService.fimDoPacote(plano, dto.periodoInicio(), aulasPacote);
 
-        if (pagamentoRepository.existsByPlanoAndPeriodoInicio(plano, dto.periodoInicio())) {
+        if (pagamentoRepository.existsByPlanoAndPeriodoInicioAndTipo(plano, dto.periodoInicio(), TipoCobranca.PACOTE)) {
             throw new ConflictException(
                     "Já existe um pagamento para este plano no período iniciado em " + dto.periodoInicio());
         }
@@ -113,6 +147,7 @@ public class PagamentoService {
         pagamento.setPlano(plano);
         pagamento.setValor(valor);
         pagamento.setAulasPacote(aulasPacote);
+        pagamento.definirReserva(reserva.inicio(), reserva.fim(), reserva.percentual());
         pagamento.setDataVencimento(dto.dataVencimento());
         pagamento.setPeriodoInicio(dto.periodoInicio());
         pagamento.setPeriodoFim(periodoFim);
@@ -151,10 +186,13 @@ public class PagamentoService {
         if (pagamento.getStatus() == StatusPagamento.PAGO) {
             throw new ConflictException("Pagamento já confirmado: as aulas do pacote já foram geradas");
         }
+        if (pagamento.isComplemento()) {
+            throw new BusinessException("Cobrança complementar de aula convertida não tem pacote de aulas");
+        }
 
         Plano plano = pagamento.getPlano();
         boolean maisRecente = pagamentoRepository
-                .findTopByPlanoOrderByPeriodoFimDesc(plano)
+                .findTopByPlanoAndTipoOrderByPeriodoFimDesc(plano, TipoCobranca.PACOTE)
                 .map(ultimo -> ultimo.getId().equals(pagamento.getId()))
                 .orElse(true);
         if (!maisRecente) {
@@ -163,17 +201,21 @@ public class PagamentoService {
         }
 
         int aulasPacote = aulasPacoteValidas(dto.aulasPacote(), plano);
-        BigDecimal valor = valorDaCobranca(dto.valor(), plano, aulasPacote);
+        Reserva reserva =
+                reservaValida(dto.reservaInicio(), dto.reservaFim(), plano, pagamento.getPeriodoInicio(), aulasPacote);
+        BigDecimal valor = valorDaCobranca(dto.valor(), plano, aulasPacote, reserva);
 
         pagamento.setAulasPacote(aulasPacote);
         pagamento.setValor(valor);
+        pagamento.definirReserva(reserva.inicio(), reserva.fim(), reserva.percentual());
         pagamento.setPeriodoFim(AulaService.fimDoPacote(plano, pagamento.getPeriodoInicio(), aulasPacote));
         Pagamento salvo = pagamentoRepository.save(pagamento);
 
         log.info(
-                "Pacote da cobrança ajustado: pagamentoId={}, aulasPacote={}, valor={}, periodoFim={}",
+                "Pacote da cobrança ajustado: pagamentoId={}, aulasPacote={}, aulasReservadas={}, valor={}, periodoFim={}",
                 salvo.getId(),
                 aulasPacote,
+                reserva.reservadas(),
                 valor,
                 salvo.getPeriodoFim());
         return PagamentoResponseDTO.from(salvo);
@@ -193,15 +235,42 @@ public class PagamentoService {
     }
 
     /**
-     * Valor informado ou, ausente, o proporcional ao pacote (#262). O mínimo igual ao valor do plano só vale para o
-     * pacote cheio: no proporcional, o valor é livre para a recepção ajustar.
+     * Período de ausência da cobrança (#263), já com as aulas reservadas contadas sobre as datas do pacote. As duas
+     * pontas vêm juntas ou nenhuma; o período precisa conter ao menos uma data do pacote.
+     *
+     * @throws IllegalArgumentException ({@code 400}) com uma ponta só ou o fim antes do início
+     * @throws BusinessException ({@code 422}) se nenhuma data do pacote cai no período
      */
-    private static BigDecimal valorDaCobranca(BigDecimal informado, Plano plano, int aulasPacote) {
+    private Reserva reservaValida(LocalDate inicio, LocalDate fim, Plano plano, LocalDate periodoInicio, int aulas) {
+        if (inicio == null && fim == null) {
+            return Reserva.SEM_RESERVA;
+        }
+        if (inicio == null || fim == null) {
+            throw new IllegalArgumentException("reservaInicio e reservaFim devem ser informados juntos");
+        }
+        if (fim.isBefore(inicio)) {
+            throw new IllegalArgumentException("reservaFim não pode ser anterior a reservaInicio");
+        }
+        int reservadas = (int) AulaService.datasDoPacote(plano, periodoInicio, aulas).stream()
+                .filter(data -> !data.isBefore(inicio) && !data.isAfter(fim))
+                .count();
+        if (reservadas == 0) {
+            throw new BusinessException(
+                    "O período de ausência (%s a %s) não contém nenhuma aula do pacote".formatted(inicio, fim));
+        }
+        return new Reserva(inicio, fim, appProperties.cobranca().percentualReserva(), reservadas);
+    }
+
+    /**
+     * Valor informado ou, ausente, o sugerido (#262, #263). O mínimo igual ao valor do plano só vale para o pacote cheio
+     * sem reserva: no proporcional e na reserva, o valor é livre para a recepção ajustar.
+     */
+    private static BigDecimal valorDaCobranca(BigDecimal informado, Plano plano, int aulasPacote, Reserva reserva) {
         int pacoteDoPlano = plano.getTamanhoDoPacote();
         if (informado == null) {
-            return valorProporcional(plano, aulasPacote);
+            return valorSugerido(plano, aulasPacote - reserva.reservadas(), reserva.reservadas(), reserva.percentual());
         }
-        if (aulasPacote == pacoteDoPlano && informado.compareTo(plano.getValor()) < 0) {
+        if (aulasPacote == pacoteDoPlano && reserva.reservadas() == 0 && informado.compareTo(plano.getValor()) < 0) {
             throw new IllegalArgumentException(
                     "Valor do pagamento (R$ %s) não pode ser menor que o valor do plano (R$ %s)"
                             .formatted(informado, plano.getValor()));
@@ -214,9 +283,27 @@ public class PagamentoService {
      * arredondamento do valor por aula: R$ 200 × 5 ÷ 12 = R$ 83,33, e não 5 × R$ 16,67 = R$ 83,35.
      */
     static BigDecimal valorProporcional(Plano plano, int aulasPacote) {
+        return valorSugerido(plano, aulasPacote, 0, null);
+    }
+
+    /**
+     * Valor do plano × (normais × 100 + reservadas × percentual) ÷ (pacote do plano × 100), em 2 casas (meio para cima)
+     * (#263). É {@code valorSessão × normais + valorSessão × percentual × reservadas}, com a mesma ordem do
+     * proporcional — multiplicar antes de dividir. R$ 400 com 8 aulas, 5 normais e 3 reservadas a 70%: R$ 355,00.
+     */
+    static BigDecimal valorSugerido(Plano plano, int normais, int reservadas, BigDecimal percentual) {
+        BigDecimal pesos = BigDecimal.valueOf(normais * 100L);
+        if (reservadas > 0) {
+            pesos = pesos.add(percentual.multiply(BigDecimal.valueOf(reservadas)));
+        }
         return plano.getValor()
-                .multiply(BigDecimal.valueOf(aulasPacote))
-                .divide(BigDecimal.valueOf(plano.getTamanhoDoPacote()), 2, RoundingMode.HALF_UP);
+                .multiply(pesos)
+                .divide(BigDecimal.valueOf(plano.getTamanhoDoPacote() * 100L), 2, RoundingMode.HALF_UP);
+    }
+
+    /** Período de ausência resolvido de uma cobrança: datas, percentual e quantas aulas do pacote ele reserva. */
+    private record Reserva(LocalDate inicio, LocalDate fim, BigDecimal percentual, int reservadas) {
+        static final Reserva SEM_RESERVA = new Reserva(null, null, null, 0);
     }
 
     /**
@@ -241,7 +328,10 @@ public class PagamentoService {
         pagamento.setFormaPagamento(formaPagamento);
         pagamentoRepository.save(pagamento);
 
-        aulaService.gerarAulas(pagamento);
+        // O complemento de uma aula convertida (#263) não tem pacote: a aula já existe.
+        if (!pagamento.isComplemento()) {
+            aulaService.gerarAulas(pagamento);
+        }
 
         businessMetrics.registrarPagamentoConfirmado();
         log.info(
@@ -335,16 +425,20 @@ public class PagamentoService {
         for (Plano plano : planosAtivos) {
             if (!plano.getPaciente().isAtivo()) continue;
 
-            var ultimoPagamento = pagamentoRepository.findTopByPlanoOrderByPeriodoFimDesc(plano);
+            var ultimoPagamento =
+                    pagamentoRepository.findTopByPlanoAndTipoOrderByPeriodoFimDesc(plano, TipoCobranca.PACOTE);
+            LocalDate hoje = LocalDate.now(relogio);
 
             LocalDate periodoInicio;
             if (ultimoPagamento.isEmpty()) {
-                periodoInicio = LocalDate.now();
+                periodoInicio = hoje;
             } else {
                 var ultimo = ultimoPagamento.get();
-                if (LocalDate.now().isBefore(ultimo.getPeriodoFim().minusDays(6))) continue;
+                if (hoje.isBefore(ultimo.getPeriodoFim().minusDays(6))) continue;
                 periodoInicio = ultimo.getPeriodoFim().plusDays(1);
-                if (pagamentoRepository.existsByPlanoAndPeriodoInicio(plano, periodoInicio)) continue;
+            }
+            if (pagamentoRepository.existsByPlanoAndPeriodoInicioAndTipo(plano, periodoInicio, TipoCobranca.PACOTE)) {
+                continue;
             }
 
             LocalDate periodoFim = AulaService.fimDoPacote(plano, periodoInicio);
@@ -365,6 +459,56 @@ public class PagamentoService {
 
         businessMetrics.registrarCobrancasGeradas(count);
         return count;
+    }
+
+    /**
+     * Converte a aula reservada em aula normal (#263), quando o paciente volta antes, e cria a cobrança complementar da
+     * diferença: {@code valorBase × (100 − percentual) ÷ percentual} (R$ 35 a 70% → R$ 15), ou o valor informado. A aula
+     * passa a valer a base mais o complemento no repasse, e a cobrança complementar nasce {@code PENDENTE}, com o
+     * vencimento das cobranças geradas ({@code app.cobranca.vencimento-dias} a partir de hoje).
+     *
+     * @throws ResourceNotFoundException ({@code 404}) aula inexistente ou de paciente inativo
+     * @throws ConflictException ({@code 409}) se a aula não está reservada ou o horário não tem mais vaga
+     */
+    @Transactional
+    public ConversaoReservaResponseDTO converterReserva(Long aulaId, BigDecimal valorInformado) {
+        Aula aula = aulaService.encontrar(aulaId);
+        if (!aula.isReservada()) {
+            throw new ConflictException("Só aula reservada pode ser convertida em aula normal");
+        }
+        Pagamento origem = aula.getPagamento();
+        BigDecimal percentual = origem.getPercentualReserva() != null
+                ? origem.getPercentualReserva()
+                : appProperties.cobranca().percentualReserva();
+        BigDecimal base =
+                aula.getValorBase() != null ? aula.getValorBase() : valorSugerido(origem.getPlano(), 0, 1, percentual);
+        BigDecimal complemento = valorInformado != null
+                ? valorInformado
+                : base.multiply(CEM.subtract(percentual)).divide(percentual, 2, RoundingMode.HALF_UP);
+
+        aulaService.converterReserva(aula, base.add(complemento));
+
+        Pagamento cobranca = new Pagamento();
+        cobranca.setTipo(TipoCobranca.COMPLEMENTO);
+        cobranca.setPaciente(aula.getPaciente());
+        cobranca.setPlano(origem.getPlano());
+        cobranca.setValor(complemento);
+        cobranca.setAulasPacote(1);
+        cobranca.setPercentualReserva(percentual);
+        cobranca.setAulaComplemento(aula);
+        cobranca.setPeriodoInicio(aula.getData());
+        cobranca.setPeriodoFim(aula.getData());
+        cobranca.setDataVencimento(
+                LocalDate.now(relogio).plusDays(appProperties.cobranca().vencimentoDias()));
+        Pagamento salvo = pagamentoRepository.save(cobranca);
+
+        log.info(
+                "Aula reservada convertida: aulaId={}, pagamentoOrigemId={}, complementoId={}, valorComplemento={}",
+                aula.getId(),
+                origem.getId(),
+                salvo.getId(),
+                complemento);
+        return new ConversaoReservaResponseDTO(aulaService.resposta(aula), PagamentoResponseDTO.from(salvo));
     }
 
     private PagamentoResponseDTO comContadores(Pagamento pagamento) {

@@ -55,6 +55,7 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
                             a.horario,
                             a.realizada,
                             a.feriado,
+                            a.reservada,
                             sessao.id,
                             CASE WHEN evolucao.id IS NOT NULL THEN true ELSE false END)
                     FROM Aula a
@@ -104,6 +105,7 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
                     a.horario,
                     a.realizada,
                     a.feriado,
+                    a.reservada,
                     sessao.id,
                     CASE WHEN evolucao.id IS NOT NULL THEN true ELSE false END)
             FROM Aula a
@@ -163,14 +165,15 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
 
     /**
      * Contadores das aulas de cada pagamento para o {@code PagamentoResponseDTO} (#243): quantas já foram realizadas
-     * (inclui as de feriado) e quantas estão sem profissional — as ainda por realizar e as de feriado, que geram repasse
-     * e por isso ainda aceitam a atribuição (#244). Uma consulta para a página toda.
+     * (inclui as de feriado e as reservadas) e quantas estão sem profissional — as ainda por realizar e as de feriado ou
+     * reservadas, que geram repasse e por isso ainda aceitam a atribuição (#244, #263). Uma consulta para a página toda.
      */
     @Query(
             """
             SELECT a.pagamento.id AS pagamentoId,
                    SUM(CASE WHEN a.realizada = true THEN 1 ELSE 0 END) AS realizadas,
-                   SUM(CASE WHEN a.profissional IS NULL AND (a.realizada = false OR a.feriado = true)
+                   SUM(CASE WHEN a.profissional IS NULL
+                                 AND (a.realizada = false OR a.feriado = true OR a.reservada = true)
                             THEN 1 ELSE 0 END) AS semProfissional
             FROM Aula a
             WHERE a.pagamento.id IN :ids
@@ -194,6 +197,8 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
                    paciente.nome AS pacienteNome,
                    pagamento.id AS pagamentoId,
                    pagamento.valor AS valorPagamento,
+                   a.valorBase AS valorBase,
+                   a.reservada AS reservada,
                    COUNT(aulaPagamento.id) AS quantidadeAulasPagamento
             FROM Aula a
             JOIN a.paciente paciente
@@ -209,7 +214,9 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
                      paciente.id,
                      paciente.nome,
                      pagamento.id,
-                     pagamento.valor
+                     pagamento.valor,
+                     a.valorBase,
+                     a.reservada
             ORDER BY a.data
             """)
     List<ProfissionalPagamentoAulaProjection> findRelatorioPagamentoByProfissionalIdAndPeriodo(
@@ -302,6 +309,11 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
 
         BigDecimal getValorPagamento();
 
+        /** Parte do valor do pagamento que a aula representa (#263); nula nas aulas anteriores à V57. */
+        BigDecimal getValorBase();
+
+        Boolean getReservada();
+
         Long getQuantidadeAulasPagamento();
     }
 
@@ -321,7 +333,8 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
 
     /**
      * Aulas no período (datas inclusivas), uma linha por aula, para o relatório de frequência (#233). Os filtros de
-     * profissional e paciente são aplicados em memória pelo serviço: o período já limita o volume.
+     * profissional e paciente são aplicados em memória pelo serviço: o período já limita o volume. A aula reservada
+     * (#263) fica de fora: o paciente avisou a ausência, então ela não é presença nem falta.
      */
     @Query(
             """
@@ -329,6 +342,7 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
                    pr.id AS profissionalId, a.data AS data, a.realizada AS realizada
             FROM Aula a JOIN a.paciente pa LEFT JOIN a.profissional pr
             WHERE a.data BETWEEN :inicio AND :fim
+              AND a.reservada = false
             """)
     List<AulaFrequenciaProjection> findParaFrequencia(@Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim);
 
@@ -352,7 +366,8 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
      * do paciente no mesmo dia tenha. A aula sem vínculo — anterior à #246, ou que a V50 não conseguiu vincular — cai
      * para a correspondência por paciente + data, contra as sessões avulsas: uma sessão vinculada a outra aula é dela.
      * Vale só a evolução estruturada ({@code EvolucaoSessao}), não o campo legado {@code sessoes_pilates.evolucao}.
-     * Inclui paciente inativo e aula sem profissional; exclui a de feriado (#244), que não teve atendimento; ordena por
+     * Inclui paciente inativo e aula sem profissional; exclui a de feriado (#244) e a reservada (#263), que não tiveram
+     * atendimento; ordena por
      * data, horário (sem horário por último) e paciente.
      */
     @Query(
@@ -362,7 +377,8 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
                    pr.id AS profissionalId, pr.nome AS profissionalNome
             FROM Aula a JOIN a.paciente pa LEFT JOIN a.profissional pr
             LEFT JOIN SessaoPilates vinculada ON vinculada.aula = a
-            WHERE a.realizada = true AND a.feriado = false AND a.data BETWEEN :inicio AND :fim
+            WHERE a.realizada = true AND a.feriado = false AND a.reservada = false
+              AND a.data BETWEEN :inicio AND :fim
               AND NOT EXISTS (
                   SELECT 1 FROM EvolucaoSessao e JOIN e.sessao s
                   WHERE (vinculada.id IS NOT NULL AND s.id = vinculada.id)

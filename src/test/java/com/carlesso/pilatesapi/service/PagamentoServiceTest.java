@@ -10,12 +10,14 @@ import com.carlesso.pilatesapi.config.AppProperties;
 import com.carlesso.pilatesapi.dto.PagamentoPacoteRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoResponseDTO;
+import com.carlesso.pilatesapi.entity.Aula;
 import com.carlesso.pilatesapi.entity.Paciente;
 import com.carlesso.pilatesapi.entity.Pagamento;
 import com.carlesso.pilatesapi.entity.Plano;
 import com.carlesso.pilatesapi.entity.enums.FormaPagamento;
 import com.carlesso.pilatesapi.entity.enums.FrequenciaSemanal;
 import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
+import com.carlesso.pilatesapi.entity.enums.TipoCobranca;
 import com.carlesso.pilatesapi.entity.enums.TipoPagamento;
 import com.carlesso.pilatesapi.exception.BusinessException;
 import com.carlesso.pilatesapi.exception.ConflictException;
@@ -81,7 +83,8 @@ class PagamentoServiceTest {
                 aulaService,
                 aulaRepository,
                 appProperties,
-                businessMetrics);
+                businessMetrics,
+                java.time.Clock.systemDefaultZone());
 
         paciente = new Paciente();
         paciente.setNome("Ana");
@@ -104,7 +107,7 @@ class PagamentoServiceTest {
 
         when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
         when(planoRepository.findById(1L)).thenReturn(Optional.of(plano));
-        when(pagamentoRepository.existsByPlanoAndPeriodoInicio(plano, dto.periodoInicio()))
+        when(pagamentoRepository.existsByPlanoAndPeriodoInicioAndTipo(plano, dto.periodoInicio(), TipoCobranca.PACOTE))
                 .thenReturn(false);
 
         Pagamento salvo = new Pagamento();
@@ -155,7 +158,7 @@ class PagamentoServiceTest {
 
         when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
         when(planoRepository.findById(1L)).thenReturn(Optional.of(plano));
-        when(pagamentoRepository.existsByPlanoAndPeriodoInicio(plano, dto.periodoInicio()))
+        when(pagamentoRepository.existsByPlanoAndPeriodoInicioAndTipo(plano, dto.periodoInicio(), TipoCobranca.PACOTE))
                 .thenReturn(true);
 
         assertThatThrownBy(() -> service.criar(dto))
@@ -258,10 +261,12 @@ class PagamentoServiceTest {
                 aulaService,
                 aulaRepository,
                 appProperties,
-                businessMetrics);
+                businessMetrics,
+                java.time.Clock.systemDefaultZone());
 
         when(planoRepository.findByAtivoTrue()).thenReturn(List.of(plano));
-        when(pagamentoRepository.findTopByPlanoOrderByPeriodoFimDesc(plano)).thenReturn(Optional.empty());
+        when(pagamentoRepository.findTopByPlanoAndTipoOrderByPeriodoFimDesc(plano, TipoCobranca.PACOTE))
+                .thenReturn(Optional.empty());
 
         ArgumentCaptor<Pagamento> captor = ArgumentCaptor.forClass(Pagamento.class);
         when(pagamentoRepository.save(captor.capture())).thenAnswer(inv -> inv.getArgument(0));
@@ -277,7 +282,8 @@ class PagamentoServiceTest {
     @Test
     void gerarCobrancasFuturas_excecaoAoSalvarPropagaGarantindoRollback() {
         when(planoRepository.findByAtivoTrue()).thenReturn(List.of(plano));
-        when(pagamentoRepository.findTopByPlanoOrderByPeriodoFimDesc(plano)).thenReturn(Optional.empty());
+        when(pagamentoRepository.findTopByPlanoAndTipoOrderByPeriodoFimDesc(plano, TipoCobranca.PACOTE))
+                .thenReturn(Optional.empty());
         when(pagamentoRepository.save(any(Pagamento.class))).thenThrow(new RuntimeException("simulated DB failure"));
 
         assertThatThrownBy(() -> service.gerarCobrancasFuturas())
@@ -454,7 +460,8 @@ class PagamentoServiceTest {
         anterior.setPeriodoInicio(LocalDate.now().minusDays(27));
         anterior.setPeriodoFim(LocalDate.now());
         when(planoRepository.findByAtivoTrue()).thenReturn(List.of(plano));
-        when(pagamentoRepository.findTopByPlanoOrderByPeriodoFimDesc(plano)).thenReturn(Optional.of(anterior));
+        when(pagamentoRepository.findTopByPlanoAndTipoOrderByPeriodoFimDesc(plano, TipoCobranca.PACOTE))
+                .thenReturn(Optional.of(anterior));
         ArgumentCaptor<Pagamento> captor = ArgumentCaptor.forClass(Pagamento.class);
         when(pagamentoRepository.save(captor.capture())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -573,7 +580,8 @@ class PagamentoServiceTest {
     void ajustarPacote_cobrancaPendenteMaisRecente_recalculaValorEPeriodo() {
         Pagamento pendente = pagamentoPendenteDoPlano(1L, LocalDate.of(2026, 3, 2));
         when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pendente));
-        when(pagamentoRepository.findTopByPlanoOrderByPeriodoFimDesc(plano)).thenReturn(Optional.of(pendente));
+        when(pagamentoRepository.findTopByPlanoAndTipoOrderByPeriodoFimDesc(plano, TipoCobranca.PACOTE))
+                .thenReturn(Optional.of(pendente));
         when(pagamentoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         PagamentoResponseDTO response = service.ajustarPacote(1L, new PagamentoPacoteRequestDTO(5, null));
@@ -590,7 +598,8 @@ class PagamentoServiceTest {
         pendente.setAulasPacote(5);
         pendente.setPeriodoFim(LocalDate.of(2026, 3, 16));
         when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pendente));
-        when(pagamentoRepository.findTopByPlanoOrderByPeriodoFimDesc(plano)).thenReturn(Optional.of(pendente));
+        when(pagamentoRepository.findTopByPlanoAndTipoOrderByPeriodoFimDesc(plano, TipoCobranca.PACOTE))
+                .thenReturn(Optional.of(pendente));
         when(pagamentoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         PagamentoResponseDTO response = service.ajustarPacote(1L, new PagamentoPacoteRequestDTO(8, null));
@@ -615,7 +624,8 @@ class PagamentoServiceTest {
         Pagamento vencido = pagamentoPendenteDoPlano(1L, LocalDate.of(2026, 3, 2));
         vencido.setStatus(StatusPagamento.VENCIDO);
         when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(vencido));
-        when(pagamentoRepository.findTopByPlanoOrderByPeriodoFimDesc(plano)).thenReturn(Optional.of(vencido));
+        when(pagamentoRepository.findTopByPlanoAndTipoOrderByPeriodoFimDesc(plano, TipoCobranca.PACOTE))
+                .thenReturn(Optional.of(vencido));
         when(pagamentoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         assertThat(service.ajustarPacote(1L, new PagamentoPacoteRequestDTO(4, new BigDecimal("90.00")))
@@ -628,7 +638,8 @@ class PagamentoServiceTest {
         Pagamento antigo = pagamentoPendenteDoPlano(1L, LocalDate.of(2026, 3, 2));
         Pagamento seguinte = pagamentoPendenteDoPlano(2L, LocalDate.of(2026, 3, 30));
         when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(antigo));
-        when(pagamentoRepository.findTopByPlanoOrderByPeriodoFimDesc(plano)).thenReturn(Optional.of(seguinte));
+        when(pagamentoRepository.findTopByPlanoAndTipoOrderByPeriodoFimDesc(plano, TipoCobranca.PACOTE))
+                .thenReturn(Optional.of(seguinte));
 
         assertThatThrownBy(() -> service.ajustarPacote(1L, new PagamentoPacoteRequestDTO(5, null)))
                 .isInstanceOf(BusinessException.class)
@@ -640,7 +651,8 @@ class PagamentoServiceTest {
     void ajustarPacote_pacoteMaiorQueODoPlano_lancaIllegalArgument() {
         Pagamento pendente = pagamentoPendenteDoPlano(1L, LocalDate.of(2026, 3, 2));
         when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pendente));
-        when(pagamentoRepository.findTopByPlanoOrderByPeriodoFimDesc(plano)).thenReturn(Optional.of(pendente));
+        when(pagamentoRepository.findTopByPlanoAndTipoOrderByPeriodoFimDesc(plano, TipoCobranca.PACOTE))
+                .thenReturn(Optional.of(pendente));
 
         assertThatThrownBy(() -> service.ajustarPacote(1L, new PagamentoPacoteRequestDTO(9, null)))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -660,7 +672,8 @@ class PagamentoServiceTest {
         proporcional.setAulasPacote(5);
         proporcional.setPeriodoFim(LocalDate.now());
         when(planoRepository.findByAtivoTrue()).thenReturn(List.of(plano));
-        when(pagamentoRepository.findTopByPlanoOrderByPeriodoFimDesc(plano)).thenReturn(Optional.of(proporcional));
+        when(pagamentoRepository.findTopByPlanoAndTipoOrderByPeriodoFimDesc(plano, TipoCobranca.PACOTE))
+                .thenReturn(Optional.of(proporcional));
         ArgumentCaptor<Pagamento> captor = ArgumentCaptor.forClass(Pagamento.class);
         when(pagamentoRepository.save(captor.capture())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -670,6 +683,219 @@ class PagamentoServiceTest {
         assertThat(renovacao.getPeriodoInicio()).isEqualTo(LocalDate.now().plusDays(1));
         assertThat(renovacao.getAulasPacote()).isEqualTo(8);
         assertThat(renovacao.getValor()).isEqualByComparingTo("200.00");
+    }
+
+    // Reserva de horário (#263): plano de R$ 400, 2x/semana (seg e qua); março/2026 a partir de 02/03 (segunda):
+    // 02, 04, 09, 11, 16, 18, 23 e 25.
+
+    @Test
+    void criarPagamento_comReservaSemValor_sugereNormaisMaisReservadasAoPercentual() {
+        plano.setValor(new BigDecimal("400.00"));
+        LocalDate inicio = LocalDate.of(2026, 3, 2);
+        // 16, 18 e 23/03 reservadas.
+        var dto = new PagamentoRequestDTO(
+                1L, 1L, null, inicio.plusDays(10), inicio, null, LocalDate.of(2026, 3, 16), LocalDate.of(2026, 3, 23));
+        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
+        when(planoRepository.findById(1L)).thenReturn(Optional.of(plano));
+        ArgumentCaptor<Pagamento> captor = ArgumentCaptor.forClass(Pagamento.class);
+        when(pagamentoRepository.save(captor.capture())).thenAnswer(inv -> inv.getArgument(0));
+
+        PagamentoResponseDTO response = service.criar(dto);
+
+        assertThat(response.valor()).isEqualByComparingTo("355.00");
+        assertThat(response.aulasReservadas()).isEqualTo(3);
+        assertThat(response.percentualReserva()).isEqualByComparingTo("70");
+        assertThat(response.reservaInicio()).isEqualTo(LocalDate.of(2026, 3, 16));
+        assertThat(response.tipo()).isEqualTo(TipoCobranca.PACOTE);
+        assertThat(captor.getValue().getPeriodoFim()).isEqualTo(LocalDate.of(2026, 3, 25));
+    }
+
+    @Test
+    void criarPagamento_ausenciaNoPacoteInteiro_cobraSetentaPorCento() {
+        plano.setValor(new BigDecimal("400.00"));
+        LocalDate inicio = LocalDate.of(2026, 3, 2);
+        var dto = new PagamentoRequestDTO(
+                1L, 1L, null, inicio.plusDays(10), inicio, null, LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 31));
+        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
+        when(planoRepository.findById(1L)).thenReturn(Optional.of(plano));
+        when(pagamentoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThat(service.criar(dto).valor()).isEqualByComparingTo("280.00");
+    }
+
+    @Test
+    void criarPagamento_comReservaEValorAbaixoDoPlano_aceita() {
+        LocalDate inicio = LocalDate.of(2026, 3, 2);
+        var dto = new PagamentoRequestDTO(
+                1L,
+                1L,
+                new BigDecimal("150.00"),
+                inicio.plusDays(10),
+                inicio,
+                null,
+                LocalDate.of(2026, 3, 16),
+                LocalDate.of(2026, 3, 16));
+        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
+        when(planoRepository.findById(1L)).thenReturn(Optional.of(plano));
+        when(pagamentoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThat(service.criar(dto).valor()).isEqualByComparingTo("150.00");
+    }
+
+    @Test
+    void criarPagamento_ausenciaSemNenhumaAulaDoPacote_lancaBusinessException() {
+        LocalDate inicio = LocalDate.of(2026, 3, 2);
+        // 05 a 08/03: quinta a domingo, sem aula.
+        var dto = new PagamentoRequestDTO(
+                1L, 1L, null, inicio.plusDays(10), inicio, null, LocalDate.of(2026, 3, 5), LocalDate.of(2026, 3, 8));
+        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
+        when(planoRepository.findById(1L)).thenReturn(Optional.of(plano));
+
+        assertThatThrownBy(() -> service.criar(dto))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("não contém nenhuma aula do pacote");
+        verify(pagamentoRepository, never()).save(any());
+    }
+
+    @Test
+    void criarPagamento_reservaComUmaPontaOuInvertida_lancaIllegalArgument() {
+        LocalDate inicio = LocalDate.of(2026, 3, 2);
+        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
+        when(planoRepository.findById(1L)).thenReturn(Optional.of(plano));
+
+        assertThatThrownBy(() -> service.criar(new PagamentoRequestDTO(
+                        1L, 1L, null, inicio.plusDays(10), inicio, null, LocalDate.of(2026, 3, 16), null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("juntos");
+        assertThatThrownBy(() -> service.criar(new PagamentoRequestDTO(
+                        1L,
+                        1L,
+                        null,
+                        inicio.plusDays(10),
+                        inicio,
+                        null,
+                        LocalDate.of(2026, 3, 20),
+                        LocalDate.of(2026, 3, 16))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("anterior");
+    }
+
+    @Test
+    void ajustarPacote_comReserva_defineAReservaEOValor() {
+        plano.setValor(new BigDecimal("400.00"));
+        Pagamento pendente = pagamentoPendenteDoPlano(1L, LocalDate.of(2026, 3, 2));
+        when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pendente));
+        when(pagamentoRepository.findTopByPlanoAndTipoOrderByPeriodoFimDesc(plano, TipoCobranca.PACOTE))
+                .thenReturn(Optional.of(pendente));
+        when(pagamentoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        PagamentoResponseDTO response = service.ajustarPacote(
+                1L, new PagamentoPacoteRequestDTO(8, null, LocalDate.of(2026, 3, 16), LocalDate.of(2026, 3, 23)));
+
+        assertThat(response.valor()).isEqualByComparingTo("355.00");
+        assertThat(response.aulasReservadas()).isEqualTo(3);
+
+        // Substituição completa: sem as datas, a reserva sai.
+        PagamentoResponseDTO semReserva = service.ajustarPacote(1L, new PagamentoPacoteRequestDTO(8, null));
+        assertThat(semReserva.valor()).isEqualByComparingTo("400.00");
+        assertThat(semReserva.reservaInicio()).isNull();
+        assertThat(semReserva.percentualReserva()).isNull();
+    }
+
+    @Test
+    void ajustarPacote_complemento_lancaBusinessException() {
+        Pagamento complemento = pagamentoPendenteDoPlano(1L, LocalDate.of(2026, 3, 2));
+        complemento.setTipo(TipoCobranca.COMPLEMENTO);
+        when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(complemento));
+
+        assertThatThrownBy(() -> service.ajustarPacote(1L, new PagamentoPacoteRequestDTO(1, null)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("complementar");
+    }
+
+    @Test
+    void pagar_complemento_naoGeraAulas() {
+        Pagamento complemento = pagamentoPendenteDoPlano(1L, LocalDate.of(2026, 3, 2));
+        complemento.setTipo(TipoCobranca.COMPLEMENTO);
+        when(pagamentoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(complemento));
+        when(aulaRepository.contarPorPagamento(any())).thenReturn(List.of());
+
+        assertThat(service.pagar(1L, LocalDate.of(2026, 3, 5), null).status()).isEqualTo(StatusPagamento.PAGO);
+        verify(aulaService, never()).gerarAulas(any());
+    }
+
+    @Test
+    void converterReserva_criaComplementoDaDiferencaEDevolveAAulaAoValorCheio() {
+        Pagamento origem = pagamentoPendenteDoPlano(1L, LocalDate.of(2026, 3, 2));
+        origem.setStatus(StatusPagamento.PAGO);
+        origem.setPercentualReserva(new BigDecimal("70.00"));
+        Aula aula = new Aula();
+        aula.setPaciente(paciente);
+        aula.setPagamento(origem);
+        aula.setData(LocalDate.of(2026, 3, 18));
+        aula.marcarReservada();
+        aula.setValorBase(new BigDecimal("35.00"));
+        when(aulaService.encontrar(5L)).thenReturn(aula);
+        ArgumentCaptor<Pagamento> captor = ArgumentCaptor.forClass(Pagamento.class);
+        when(pagamentoRepository.save(captor.capture())).thenAnswer(inv -> inv.getArgument(0));
+
+        var resposta = servicoNaData(LocalDate.of(2026, 3, 10)).converterReserva(5L, null);
+
+        verify(aulaService).converterReserva(aula, new BigDecimal("50.00"));
+        Pagamento complemento = captor.getValue();
+        assertThat(complemento.getTipo()).isEqualTo(TipoCobranca.COMPLEMENTO);
+        assertThat(complemento.getValor()).isEqualByComparingTo("15.00");
+        assertThat(complemento.getStatus()).isEqualTo(StatusPagamento.PENDENTE);
+        assertThat(complemento.getAulaComplemento()).isSameAs(aula);
+        assertThat(complemento.getPeriodoInicio()).isEqualTo(LocalDate.of(2026, 3, 18));
+        assertThat(complemento.getPeriodoFim()).isEqualTo(LocalDate.of(2026, 3, 18));
+        assertThat(complemento.getDataVencimento()).isEqualTo(LocalDate.of(2026, 3, 20));
+        assertThat(resposta.complemento().tipo()).isEqualTo(TipoCobranca.COMPLEMENTO);
+    }
+
+    @Test
+    void converterReserva_comValorInformado_usaOValor() {
+        Pagamento origem = pagamentoPendenteDoPlano(1L, LocalDate.of(2026, 3, 2));
+        origem.setPercentualReserva(new BigDecimal("70.00"));
+        Aula aula = new Aula();
+        aula.setPaciente(paciente);
+        aula.setPagamento(origem);
+        aula.setData(LocalDate.of(2026, 3, 18));
+        aula.marcarReservada();
+        aula.setValorBase(new BigDecimal("35.00"));
+        when(aulaService.encontrar(5L)).thenReturn(aula);
+        when(pagamentoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        var resposta = service.converterReserva(5L, new BigDecimal("10.00"));
+
+        verify(aulaService).converterReserva(aula, new BigDecimal("45.00"));
+        assertThat(resposta.complemento().valor()).isEqualByComparingTo("10.00");
+    }
+
+    @Test
+    void converterReserva_aulaNaoReservada_lancaConflitoSemCobrar() {
+        Aula aula = new Aula();
+        aula.setPaciente(paciente);
+        when(aulaService.encontrar(5L)).thenReturn(aula);
+
+        assertThatThrownBy(() -> service.converterReserva(5L, null)).isInstanceOf(ConflictException.class);
+        verify(pagamentoRepository, never()).save(any());
+    }
+
+    private PagamentoService servicoNaData(LocalDate hoje) {
+        return new PagamentoService(
+                pagamentoRepository,
+                pacienteRepository,
+                planoRepository,
+                aulaService,
+                aulaRepository,
+                appProperties,
+                businessMetrics,
+                java.time.Clock.fixed(
+                        hoje.atStartOfDay(java.time.ZoneId.of("America/Sao_Paulo"))
+                                .plusHours(12)
+                                .toInstant(),
+                        java.time.ZoneId.of("America/Sao_Paulo")));
     }
 
     private Pagamento pagamentoPendenteDoPlano(Long id, LocalDate inicio) {

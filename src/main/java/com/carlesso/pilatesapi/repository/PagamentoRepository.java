@@ -3,6 +3,7 @@ package com.carlesso.pilatesapi.repository;
 import com.carlesso.pilatesapi.entity.Pagamento;
 import com.carlesso.pilatesapi.entity.Plano;
 import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
+import com.carlesso.pilatesapi.entity.enums.TipoCobranca;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
 import java.util.List;
@@ -43,9 +44,14 @@ public interface PagamentoRepository extends JpaRepository<Pagamento, Long>, Jpa
 
     List<Pagamento> findByStatusAndDataVencimentoBefore(StatusPagamento status, LocalDate data);
 
-    boolean existsByPlanoAndPeriodoInicio(Plano plano, LocalDate periodoInicio);
+    /** Só os pacotes: complementos (#263) do mesmo plano podem cair na mesma data (índice único parcial da V57). */
+    boolean existsByPlanoAndPeriodoInicioAndTipo(Plano plano, LocalDate periodoInicio, TipoCobranca tipo);
 
-    Optional<Pagamento> findTopByPlanoOrderByPeriodoFimDesc(Plano plano);
+    /**
+     * Última cobrança do plano do {@code tipo} informado. A renovação e o ajuste de pacote usam {@code PACOTE}: o
+     * complemento de uma aula convertida (#263) não é período do plano.
+     */
+    Optional<Pagamento> findTopByPlanoAndTipoOrderByPeriodoFimDesc(Plano plano, TipoCobranca tipo);
 
     @Query(
             """

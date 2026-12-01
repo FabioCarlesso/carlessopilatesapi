@@ -239,9 +239,14 @@ Toda resposta de pagamento traz o pacote da cobrança (#243, #262):
 - `aulasPacote`: tamanho do pacote da cobrança — o do plano (4, 8 ou 12 aulas por mês, vezes os meses do tipo) ou
   menos, no mês proporcional.
 - `valorPorAula`: `valor ÷ aulasPacote`, em 2 casas.
-- `aulasRealizadas`: aulas do pagamento já realizadas, inclusive as de feriado. Com `aulasPacote`, dá o "X de N".
-- `aulasSemProfissional`: aulas do pagamento sem profissional, ainda não realizadas ou de feriado — por exemplo, as
-  que o fisioterapeuta padrão não pôde assumir por lotação ou indisponibilidade (#245). Acima de zero, a tela avisa.
+- `aulasRealizadas`: aulas do pagamento já realizadas, inclusive as de feriado e as reservadas. Com `aulasPacote`, dá o
+  "X de N".
+- `aulasSemProfissional`: aulas do pagamento sem profissional, ainda não realizadas, de feriado ou reservadas — por
+  exemplo, as que o fisioterapeuta padrão não pôde assumir por lotação ou indisponibilidade (#245). Acima de zero, a
+  tela avisa.
+- `tipo` (`PACOTE` ou `COMPLEMENTO`), `reservaInicio`/`reservaFim`, `aulasReservadas`, `percentualReserva` e
+  `aulaComplementoId`: a [reserva de horário](#reserva-de-horário) (#263). Sem reserva, as datas e o percentual vêm
+  nulos e `aulasReservadas` é `0`.
 
 ### Cobrança proporcional
 
@@ -264,6 +269,37 @@ PATCH /pagamentos/42/pacote
 - O `PATCH` só ajusta cobrança `PENDENTE` ou `VENCIDO` (`PAGO` → `409`: as aulas já foram geradas) e só a mais
   recente do plano (`422`: mudar o fim de uma cobrança que já tem sucessora abriria buraco ou sobreposição). O
   `periodoFim` é recalculado; o `periodoInicio` não muda. Autorização: a mesma do restante de `/pagamentos/**`.
+
+### Reserva de horário
+
+O paciente ausente paga o percentual da reserva (70% por padrão) pelas aulas do período, e os horários ficam
+guardados (#263). Vai junto com o pacote, no mesmo `POST` ou `PATCH`:
+
+```
+POST /pagamentos
+{"pacienteId": 7, "planoId": 3, "dataVencimento": "2026-12-12", "periodoInicio": "2026-12-02",
+ "reservaInicio": "2026-12-14", "reservaFim": "2026-12-23"}
+
+PATCH /pagamentos/42/pacote
+{"aulasPacote": 8, "reservaInicio": "2026-12-14", "reservaFim": "2026-12-23"}
+
+PATCH /aulas/310/converter-reserva
+{"valorComplemento": 15.00}
+```
+
+- `reservaInicio` e `reservaFim` são inclusivos e só valem juntos (uma ponta só ou fim antes do início: `400`). O período
+  precisa conter ao menos uma data do pacote (`422`). O `PATCH /pacote` é substituição completa: sem as datas, a
+  cobrança fica sem reserva.
+- `valor` ausente usa o sugerido: `valor do plano × (normais × 100 + reservadas × percentual) ÷ (pacote × 100)`, em 2
+  casas, meio para cima (R$ 400, 8 aulas, 3 reservadas a 70%: R$ 355,00). Com reserva, valor abaixo do plano é aceito.
+- As aulas das datas reservadas nascem com `reservada = true` e `realizada = true` (`AulaResponseDTO.reservada`):
+  ocupam a vaga, não aceitam `realizar`, `remarcar` (`409`) nem atendimento (`422`).
+- `PATCH /aulas/{id}/converter-reserva` (corpo opcional; `ADMIN`, `RECEPCAO`, `FINANCEIRO`) devolve
+  `{aula, complemento}`: a aula normal e pendente e a cobrança `COMPLEMENTO` `PENDENTE` com a diferença
+  (`valor base × (100 − percentual) ÷ percentual`, ou `valorComplemento`). Aula não reservada ou horário sem vaga:
+  `409`; `valorComplemento` ≤ 0: `400`.
+- A cobrança `COMPLEMENTO` se confirma pelo `PATCH /pagamentos/{id}/pagar` como as outras, mas não gera aulas e não
+  aceita `PATCH /pacote` (`422`).
 
 ### Confirmação e forma de pagamento
 
@@ -335,6 +371,7 @@ GET /pagamentos/xlsx?status=PENDENTE&vencimentoDe=2026-11-25&vencimentoAte=2026-
 | `PATCH` | `/aulas/{id}/realizar` | Marcar aula como realizada, opcionalmente com `profissionalId` (query param) |
 | `PATCH` | `/aulas/{id}/profissional` | Atribuir ou desvincular o profissional de uma aula ainda não realizada ou de feriado (corpo; na de feriado, sem checar vaga) |
 | `PATCH` | `/aulas/{id}/remarcar` | Trocar a data e/ou o horário de uma aula ainda não realizada (corpo) |
+| `PATCH` | `/aulas/{id}/converter-reserva` | Converter aula reservada em aula normal e criar a cobrança complementar (#263; `ADMIN`, `RECEPCAO`, `FINANCEIRO`; corpo opcional `valorComplemento`) |
 | `POST` | `/aulas/{id}/atendimento` | Registrar o atendimento da aula: sessão vinculada, realização e evolução opcional (corpo opcional) |
 | `GET` | `/aulas/{id}/atendimento` | Buscar o atendimento da aula (aula, sessão e evolução) |
 
