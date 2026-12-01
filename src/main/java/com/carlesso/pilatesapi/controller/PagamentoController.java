@@ -2,6 +2,8 @@ package com.carlesso.pilatesapi.controller;
 
 import com.carlesso.pilatesapi.dto.ContatoCobrancaRequestDTO;
 import com.carlesso.pilatesapi.dto.ContatoCobrancaResponseDTO;
+import com.carlesso.pilatesapi.dto.PagamentoCorrecaoRequestDTO;
+import com.carlesso.pilatesapi.dto.PagamentoCorrecaoResponseDTO;
 import com.carlesso.pilatesapi.dto.PagamentoPacoteRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoPagarRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoRequestDTO;
@@ -10,6 +12,7 @@ import com.carlesso.pilatesapi.entity.enums.FormaPagamento;
 import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
 import com.carlesso.pilatesapi.service.ContatoCobrancaService;
 import com.carlesso.pilatesapi.service.PagamentoCobrancaExporterService;
+import com.carlesso.pilatesapi.service.PagamentoCorrecaoService;
 import com.carlesso.pilatesapi.service.PagamentoService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -44,14 +47,17 @@ public class PagamentoController {
     private final PagamentoService service;
     private final ContatoCobrancaService contatoCobrancaService;
     private final PagamentoCobrancaExporterService cobrancaExporter;
+    private final PagamentoCorrecaoService correcaoService;
 
     public PagamentoController(
             PagamentoService service,
             ContatoCobrancaService contatoCobrancaService,
-            PagamentoCobrancaExporterService cobrancaExporter) {
+            PagamentoCobrancaExporterService cobrancaExporter,
+            PagamentoCorrecaoService correcaoService) {
         this.service = service;
         this.contatoCobrancaService = contatoCobrancaService;
         this.cobrancaExporter = cobrancaExporter;
+        this.correcaoService = correcaoService;
     }
 
     @Operation(
@@ -247,6 +253,53 @@ public class PagamentoController {
             @Parameter(description = "ID do pagamento") @PathVariable Long id,
             @RequestBody @Valid PagamentoPacoteRequestDTO dto) {
         return ResponseEntity.ok(service.ajustarPacote(id, dto));
+    }
+
+    @Operation(
+            summary = "Corrigir pagamento já pago",
+            description =
+                    """
+                    Corrige o valor e, opcionalmente, reduz o pacote de um pagamento `PAGO` (#267), restrito a `ADMIN`.
+                    `motivo` é obrigatório e a correção fica no histórico (`GET /pagamentos/{id}/correcoes`), com o
+                    antes e o depois e o autor. Com `aulasPacote`, ficam as primeiras aulas do pagamento e as demais são
+                    removidas — recusado com `409` se alguma delas foi realizada, é de feriado, tem sessão, foi
+                    convertida ou é reservada com data passada; o `periodoFim` passa a ser a última aula do novo pacote,
+                    e só a cobrança mais recente do plano aceita isso. O valor é repartido de novo entre as aulas que
+                    ficam, base do repasse. Sem `aulasPacote`, só o valor muda.""")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "Pagamento corrigido"),
+        @ApiResponse(
+                responseCode = "400",
+                description = "Valor ausente ou não positivo, motivo ausente ou longo demais, ou aulasPacote fora de"
+                        + " 1..pacote atual"),
+        @ApiResponse(responseCode = "403", description = "Usuário sem papel ADMIN"),
+        @ApiResponse(responseCode = "404", description = "Pagamento não encontrado"),
+        @ApiResponse(responseCode = "409", description = "Aula a remover não pode sair do pacote"),
+        @ApiResponse(
+                responseCode = "422",
+                description = "Pagamento não está pago, é complemento de aula convertida, ou a redução não é na"
+                        + " cobrança mais recente do plano")
+    })
+    @PatchMapping("/{id}/correcao")
+    public ResponseEntity<PagamentoResponseDTO> corrigir(
+            @Parameter(description = "ID do pagamento") @PathVariable Long id,
+            @RequestBody @Valid PagamentoCorrecaoRequestDTO dto,
+            Authentication authentication) {
+        return ResponseEntity.ok(correcaoService.corrigir(id, dto, authentication.getName()));
+    }
+
+    @Operation(
+            summary = "Histórico de correções do pagamento",
+            description = "Correções registradas (#267), da mais recente para a mais antiga. Restrito a `ADMIN`.")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "Histórico retornado"),
+        @ApiResponse(responseCode = "403", description = "Usuário sem papel ADMIN"),
+        @ApiResponse(responseCode = "404", description = "Pagamento não encontrado")
+    })
+    @GetMapping("/{id}/correcoes")
+    public ResponseEntity<List<PagamentoCorrecaoResponseDTO>> listarCorrecoes(
+            @Parameter(description = "ID do pagamento") @PathVariable Long id) {
+        return ResponseEntity.ok(correcaoService.listar(id));
     }
 
     @Operation(

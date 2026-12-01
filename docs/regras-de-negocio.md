@@ -36,7 +36,7 @@ design; o comportamento por endpoint está em [`api.md`](api.md).
 - Usuário autenticado pode trocar a própria senha via `PUT /users/me/senha`: precisa informar `senhaAtual`, `novaSenha` (mínimo 8 caracteres) e `confirmacaoNovaSenha`; senha atual incorreta, confirmação divergente ou reuso da senha atual retornam `422 Unprocessable Entity`; a nova senha é armazenada com `BCryptPasswordEncoder` e access e refresh tokens emitidos antes da troca passam a retornar `401 Unauthorized`
 - CORS permite o frontend Angular configurado em `CORS_ALLOWED_ORIGINS` (padrão `http://localhost:4200`), sem `Access-Control-Allow-Credentials`: os tokens viajam no corpo e no header `Authorization`, nunca em cookie
 - Token ausente, inválido ou expirado em rota protegida retorna `401`; usuário sem `ADMIN` em `/admin/**` retorna `403`
-- A listagem global `GET /pagamentos` (e o `HEAD` equivalente), a exportação dela em `GET /pagamentos/xlsx` e as rotas `/pagamentos/{id}/cobrancas/**` são restritas a `ADMIN` (`403` para os demais): são da gestão de inadimplência. O `POST /pagamentos` e as demais rotas de `/pagamentos/**` seguem a área de cobrança (`ADMIN`, `RECEPCAO`, `FINANCEIRO`)
+- A listagem global `GET /pagamentos` (e o `HEAD` equivalente), a exportação dela em `GET /pagamentos/xlsx` e as rotas `/pagamentos/{id}/cobrancas/**`, `/pagamentos/{id}/correcao` e `/pagamentos/{id}/correcoes` são restritas a `ADMIN` (`403` para os demais): são da gestão de inadimplência. O `POST /pagamentos` e as demais rotas de `/pagamentos/**` seguem a área de cobrança (`ADMIN`, `RECEPCAO`, `FINANCEIRO`)
 - `GET /dashboard/indicadores` e `GET /dashboard/aulas-por-profissional` são restritos a `ADMIN` (`403` para os demais): são gestão do negócio. `GET /dashboard/resumo` é da equipe toda, mas a `receitaMesAtual` só vem preenchida para `ADMIN` e `FINANCEIRO` (`null` para os demais): valor faturado é informação financeira
 
 ### Vínculo com o profissional
@@ -231,6 +231,31 @@ normais e Y reservadas.
 - A exportação das cobranças em XLSX (`GET /pagamentos/xlsx`, #232) é a mesma consulta da listagem, com os mesmos filtros, validação e ordenação, mas sem paginação: a planilha traz as mesmas linhas das páginas somadas. Tem teto de **5000** pagamentos; um filtro que passe disso retorna `400` pedindo para restringi-lo, em vez de exportar uma planilha cortada
 - Na planilha, **dias em atraso** = dias corridos de `dataVencimento` até hoje (no fuso do estúdio, `app.fuso-horario`), nunca negativo: `0` para o que vence hoje ou depois e para pagamentos `PAGO`. Um `PENDENTE` que já venceu conta atraso mesmo antes de o scheduler das 06:00 marcá-lo como `VENCIDO`
 - A planilha traz, por pagamento, a quantidade de contatos de cobrança e a data (`dataContato`) do mais recente, e termina com uma linha de total (quantidade e soma dos valores)
+
+### Correção de pagamento pago
+
+Pagamento `PAGO` era imutável, e erro de lançamento só se corrigia por SQL — o caso de dezembro da paciente 41,
+importado do seufisio com R$ 1000 e 5 aulas num plano de 4 aulas por R$ 800 (#267). Agora o `ADMIN` corrige pelo
+`PATCH /pagamentos/{id}/correcao`:
+
+- Só pagamento `PAGO`; o em aberto continua sendo ajustado pelo `PATCH /pacote` (#262). O complemento de aula
+  convertida não é corrigido aqui: o valor dele compõe o `valor_base` da aula convertida, que pertence a outro
+  pagamento — decisão conservadora; corrigir um complemento exige ajustar os dois registros juntos
+- `motivo` obrigatório. Cada correção fica em `pagamento_correcoes`, log de inclusão (sem edição nem exclusão), com
+  valor, aulas e `periodoFim` antes e depois, aulas removidas, autor (e-mail, snapshot) e hora do estúdio
+- **Só valor** (sem `aulasPacote`): nenhuma aula sai e o período não muda
+- **Redução** (com `aulasPacote`, de 1 até o pacote atual): ficam as primeiras `aulasPacote` aulas do pagamento por data,
+  e as demais são apagadas. O critério é a lista de aulas, e não as datas do pacote, para acertar também o pagamento
+  com mais aulas que o pacote (gerado antes do pacote fixo da #243). Não sai aula realizada, de feriado, com sessão
+  vinculada ou convertida com complemento, nem reservada cuja data já passou (ela gera repasse depois da data):
+  `409`, sem alterar nada. A reservada futura sai. O `periodoFim` passa a ser a última aula do novo pacote, e por isso
+  só a cobrança mais recente do plano aceita redução (`422`), como no ajuste da #262
+- O valor corrigido é repartido de novo entre as aulas que ficam (`valor_base`, base do repasse), com o rateio da
+  geração (#263): a aula reservada pesa o percentual da reserva, a convertida também, e soma o valor do complemento.
+  O repasse e os relatórios passam a refletir o valor corrigido — inclusive de meses já fechados, porque a correção é
+  justamente do registro daquele mês. NFS-e já emitida para a competência precisa ser tratada à parte
+- O pagamento é lido com lock de escrita, como na confirmação e no ajuste de pacote
+- Toda resposta de pagamento traz `corrigido` (há correção registrada), calculado numa consulta só por página
 
 ### Contatos de cobrança
 

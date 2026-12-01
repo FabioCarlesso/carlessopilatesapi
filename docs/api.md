@@ -95,7 +95,7 @@ da tabela abaixo. Rota que o
 | `/users/me`, `/users/me/senha`, `/users/me/preferencias` | ✓ | ✓ | ✓ |
 
 Só de `ADMIN`: `/users/**` (exceto `/users/me*`), `/admin/**`, `/actuator/**` além de health/info, escrita em
-`/bloqueios`, `/profissionais` e `/disponibilidades` (inclusive `POST /profissionais/{id}/disponibilidades`), `GET /pagamentos`, `GET /pagamentos/xlsx`, `/pagamentos/{id}/cobrancas`, `/api/relatorios/aulas-sem-evolucao`, `/dashboard/indicadores` e
+`/bloqueios`, `/profissionais` e `/disponibilidades` (inclusive `POST /profissionais/{id}/disponibilidades`), `GET /pagamentos`, `GET /pagamentos/xlsx`, `/pagamentos/{id}/cobrancas`, `/pagamentos/{id}/correcao`, `/pagamentos/{id}/correcoes`, `/api/relatorios/aulas-sem-evolucao`, `/dashboard/indicadores` e
 `/dashboard/aulas-por-profissional`. `PACIENTE` só acessa `/users/me*` até o portal do paciente existir.
 
 O cadastro de usuários é restrito a administradores (`POST /users`); não há registro público. Em desenvolvimento, use um dos [usuários de seed](banco-de-dados.md#usuários-de-seed-perfil-dev); em produção, o admin inicial criado a partir de `APP_INITIAL_ADMIN_*`.
@@ -225,6 +225,8 @@ pagamento copiam esse horário. Sem ele, as aulas nascem sem horário e ficam fo
 | `GET` | `/pagamentos/paciente/{id}` | Listar pagamentos do paciente (paginado) |
 | `PATCH` | `/pagamentos/{id}/pagar` | Confirmar pagamento e gerar aulas; aceita `dataPagamento` e `formaPagamento` opcionais no corpo |
 | `PATCH` | `/pagamentos/{id}/pacote` | Ajustar o pacote (`aulasPacote`, `valor` opcional) de uma cobrança ainda não paga — mês proporcional (#262) |
+| `PATCH` | `/pagamentos/{id}/correcao` | Corrigir valor e, opcionalmente, reduzir o pacote de um pagamento já pago, com `motivo` (#267, `ADMIN`) |
+| `GET` | `/pagamentos/{id}/correcoes` | Histórico de correções do pagamento, da mais recente para a mais antiga (#267, `ADMIN`) |
 | `GET` | `/pagamentos` | Listagem global paginada (gestão de inadimplência, `ADMIN`); filtros `status`, `vencimentoDe`, `vencimentoAte`, `pacienteId` e `formaPagamento` |
 | `GET` | `/pagamentos/xlsx` | Exporta em XLSX a listagem global com os mesmos filtros e `sort`, sem paginação (`ADMIN`) |
 | `POST` | `/pagamentos/{id}/cobrancas` | Registrar contato de cobrança do pagamento (`ADMIN`) |
@@ -300,6 +302,26 @@ PATCH /aulas/310/converter-reserva
   `409`; `valorComplemento` ≤ 0: `400`.
 - A cobrança `COMPLEMENTO` se confirma pelo `PATCH /pagamentos/{id}/pagar` como as outras, mas não gera aulas e não
   aceita `PATCH /pacote` (`422`).
+
+### Correção de pagamento pago
+
+Pagamento `PAGO` não tem edição; erro de lançamento é corrigido pelo `ADMIN`, com motivo (#267):
+
+```
+PATCH /pagamentos/34/correcao
+{"valor": 800.00, "aulasPacote": 4, "motivo": "Importado com 5 aulas; o plano é 4"}
+```
+
+- `valor` (> 0) e `motivo` (até 500 caracteres) são obrigatórios; `aulasPacote` é opcional e só reduz (1 até o pacote
+  atual), senão `400`. Sem `aulasPacote`, só o valor muda: nenhuma aula sai e o período fica como está.
+- Com `aulasPacote`, ficam as primeiras aulas do pagamento (por data) e as demais são apagadas; o `periodoFim` passa a
+  ser a última aula do novo pacote. `409` se alguma aula a apagar foi realizada, é de feriado, tem sessão, foi
+  convertida de reservada ou é reservada com data passada — nada é alterado.
+- `422`: pagamento não pago (use `PATCH /pagamentos/{id}/pacote`), complemento de aula convertida, ou redução fora da
+  cobrança mais recente do plano.
+- A resposta é o pagamento com `corrigido: true`; toda resposta de pagamento traz `corrigido`.
+- `GET /pagamentos/{id}/correcoes` lista cada correção com valor, aulas e `periodoFim` antes e depois, aulas
+  removidas, `motivo`, `registradoPor` e `registradoEm` (hora do estúdio).
 
 ### Confirmação e forma de pagamento
 

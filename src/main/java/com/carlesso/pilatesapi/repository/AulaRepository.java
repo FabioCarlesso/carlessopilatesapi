@@ -79,6 +79,13 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
     List<Aula> findByPagamentoIdOrderByData(@Param("pagamentoId") Long pagamentoId);
 
     /**
+     * Todas as aulas do pagamento, inclusive de paciente inativo, em ordem de data: a correção de pagamento pago (#267)
+     * mexe no registro financeiro, que não depende de o paciente estar ativo.
+     */
+    @Query("SELECT a FROM Aula a WHERE a.pagamento.id = :pagamentoId ORDER BY a.data, a.id")
+    List<Aula> findTodasDoPagamento(@Param("pagamentoId") Long pagamentoId);
+
+    /**
      * Agenda do estúdio: aulas do período, com os filtros opcionais aplicados no
      * banco.
      *

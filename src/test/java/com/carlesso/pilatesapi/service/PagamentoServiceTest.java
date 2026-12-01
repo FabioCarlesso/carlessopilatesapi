@@ -25,6 +25,7 @@ import com.carlesso.pilatesapi.exception.ResourceNotFoundException;
 import com.carlesso.pilatesapi.metrics.BusinessMetrics;
 import com.carlesso.pilatesapi.repository.AulaRepository;
 import com.carlesso.pilatesapi.repository.PacienteRepository;
+import com.carlesso.pilatesapi.repository.PagamentoCorrecaoRepository;
 import com.carlesso.pilatesapi.repository.PagamentoRepository;
 import com.carlesso.pilatesapi.repository.PlanoRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -65,6 +66,9 @@ class PagamentoServiceTest {
     @Mock
     AulaRepository aulaRepository;
 
+    @Mock
+    PagamentoCorrecaoRepository pagamentoCorrecaoRepository;
+
     PagamentoService service;
 
     private Paciente paciente;
@@ -84,6 +88,7 @@ class PagamentoServiceTest {
                 aulaRepository,
                 appProperties,
                 businessMetrics,
+                pagamentoCorrecaoRepository,
                 java.time.Clock.systemDefaultZone());
 
         paciente = new Paciente();
@@ -262,6 +267,7 @@ class PagamentoServiceTest {
                 aulaRepository,
                 appProperties,
                 businessMetrics,
+                pagamentoCorrecaoRepository,
                 java.time.Clock.systemDefaultZone());
 
         when(planoRepository.findByAtivoTrue()).thenReturn(List.of(plano));
@@ -958,6 +964,7 @@ class PagamentoServiceTest {
                 aulaRepository,
                 appProperties,
                 businessMetrics,
+                pagamentoCorrecaoRepository,
                 java.time.Clock.fixed(
                         hoje.atStartOfDay(java.time.ZoneId.of("America/Sao_Paulo"))
                                 .plusHours(12)

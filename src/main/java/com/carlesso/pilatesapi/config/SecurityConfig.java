@@ -110,6 +110,9 @@ public class SecurityConfig {
                         .hasRole("ADMIN")
                         .requestMatchers("/pagamentos/*/cobrancas", "/pagamentos/*/cobrancas/**")
                         .hasRole("ADMIN")
+                        // Correção de pagamento já pago (#267): mexe em registro financeiro fechado, só ADMIN.
+                        .requestMatchers("/pagamentos/*/correcao", "/pagamentos/*/correcoes")
+                        .hasRole("ADMIN")
                         // Indicadores históricos são gestão do negócio, tela de ADMIN (#202). O /dashboard/resumo
                         // segue aberto à equipe: alimenta o painel inicial de todos os perfis.
                         .requestMatchers("/dashboard/indicadores", "/dashboard/aulas-por-profissional")

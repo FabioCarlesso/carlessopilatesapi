@@ -31,6 +31,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -119,6 +120,15 @@ public class AulaService {
      * bater com o valor. Só as aulas criadas entram: a que o paciente já tinha na data pertence a outro pagamento.
      */
     static void ratearValorBase(Pagamento pagamento, List<Aula> aulas) {
+        ratearValorBase(pagamento, aulas, Aula::isReservada);
+    }
+
+    /**
+     * Rateio do {@link #ratearValorBase(Pagamento, List)} com o critério de peso explícito: {@code pesaPercentual} diz
+     * quais aulas pesam o percentual da reserva. A correção de pagamento pago (#267) inclui as aulas reservadas já
+     * convertidas, que nasceram com esse peso.
+     */
+    public static void ratearValorBase(Pagamento pagamento, List<Aula> aulas, Predicate<Aula> pesaPercentual) {
         if (aulas.isEmpty()) {
             return;
         }
@@ -126,7 +136,7 @@ public class AulaService {
                 ? pagamento.getPercentualReserva().divide(CEM, 6, RoundingMode.HALF_UP)
                 : BigDecimal.ONE;
         List<BigDecimal> pesos = aulas.stream()
-                .map(a -> a.isReservada() ? pesoReservada : BigDecimal.ONE)
+                .map(a -> pesaPercentual.test(a) ? pesoReservada : BigDecimal.ONE)
                 .toList();
         BigDecimal soma = pesos.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal distribuido = BigDecimal.ZERO;

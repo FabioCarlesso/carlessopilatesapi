@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.carlesso.pilatesapi.dto.ContatoCobrancaResponseDTO;
+import com.carlesso.pilatesapi.dto.PagamentoCorrecaoRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoPacoteRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoRequestDTO;
 import com.carlesso.pilatesapi.dto.PagamentoResponseDTO;
@@ -24,6 +25,7 @@ import com.carlesso.pilatesapi.service.ContatoCobrancaService;
 import com.carlesso.pilatesapi.service.CustomUserDetailsService;
 import com.carlesso.pilatesapi.service.JwtService;
 import com.carlesso.pilatesapi.service.PagamentoCobrancaExporterService;
+import com.carlesso.pilatesapi.service.PagamentoCorrecaoService;
 import com.carlesso.pilatesapi.service.PagamentoService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -63,6 +65,9 @@ class PagamentoControllerTest {
 
     @MockitoBean
     PagamentoCobrancaExporterService pagamentoCobrancaExporterService;
+
+    @MockitoBean
+    PagamentoCorrecaoService pagamentoCorrecaoService;
 
     @MockitoBean
     JwtService jwtService;
@@ -501,6 +506,59 @@ class PagamentoControllerTest {
     @Test
     void exportarXlsx_statusInvalido_retorna400() throws Exception {
         mockMvc.perform(get("/pagamentos/xlsx").param("status", "QUITADO")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void corrigir_repassaOAutorAutenticadoERetorna200() throws Exception {
+        when(pagamentoCorrecaoService.corrigir(eq(1L), any(), eq("admin@email.com")))
+                .thenReturn(pagamentoPago().comCorrigido(true));
+
+        mockMvc.perform(patch("/pagamentos/1/correcao")
+                        .principal(adminAuth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"valor\": 800.00, \"aulasPacote\": 4, \"motivo\": \"Importado com 5 aulas\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.corrigido").value(true));
+        verify(pagamentoCorrecaoService)
+                .corrigir(
+                        1L,
+                        new PagamentoCorrecaoRequestDTO(new BigDecimal("800.00"), 4, "Importado com 5 aulas"),
+                        "admin@email.com");
+    }
+
+    @Test
+    void corrigir_semMotivoOuValor_retorna400SemChamarOServico() throws Exception {
+        mockMvc.perform(patch("/pagamentos/1/correcao")
+                        .principal(adminAuth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"valor\": 800.00, \"motivo\": \"  \"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(patch("/pagamentos/1/correcao")
+                        .principal(adminAuth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"motivo\": \"Correção\", \"aulasPacote\": 0}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(pagamentoCorrecaoService);
+    }
+
+    @Test
+    void corrigir_aulaNaoRemovivel_retorna409() throws Exception {
+        when(pagamentoCorrecaoService.corrigir(eq(1L), any(), any()))
+                .thenThrow(new ConflictException(
+                        "A aula de 2026-12-30 não pode ser removida do pacote: já foi realizada"));
+
+        mockMvc.perform(patch("/pagamentos/1/correcao")
+                        .principal(adminAuth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"valor\": 800.00, \"aulasPacote\": 4, \"motivo\": \"Correção\"}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void listarCorrecoes_retorna200() throws Exception {
+        when(pagamentoCorrecaoService.listar(1L)).thenReturn(List.of());
+
+        mockMvc.perform(get("/pagamentos/1/correcoes")).andExpect(status().isOk());
     }
 
     @Test
