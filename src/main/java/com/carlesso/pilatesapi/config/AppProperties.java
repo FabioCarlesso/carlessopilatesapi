@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.validation.annotation.Validated;
 
 @Validated
@@ -21,9 +22,14 @@ public record AppProperties(@Valid Cobranca cobranca) {
                             regexp = "^(\\S+\\s){5}\\S+$",
                             message = "Deve ser uma cron expression com 6 campos (s m h dom mon dow)")
                     String cronVencidos,
+            /**
+             * Cron da geração automática de cobranças futuras. {@code -} ({@code Scheduled.CRON_DISABLED}) a desliga:
+             * desde a #271 é o padrão, e a renovação é lançada à mão quando o pacote acaba.
+             */
             @NotBlank @Pattern(
-                            regexp = "^(\\S+\\s){5}\\S+$",
-                            message = "Deve ser uma cron expression com 6 campos (s m h dom mon dow)")
+                            regexp = "^-$|^(\\S+\\s){5}\\S+$",
+                            message =
+                                    "Deve ser uma cron expression com 6 campos (s m h dom mon dow) ou - para desligar")
                     String cronCobrancasFuturas,
             @Min(1) int vencimentoDias,
             /**
@@ -35,6 +41,11 @@ public record AppProperties(@Valid Cobranca cobranca) {
 
         @ConstructorBinding
         public Cobranca {}
+
+        /** A geração automática de cobranças futuras está ligada: o cron dela não é {@code -} (#271). */
+        public boolean geracaoAutomaticaLigada() {
+            return !Scheduled.CRON_DISABLED.equals(cronCobrancasFuturas);
+        }
 
         /** Configuração com o percentual de reserva padrão (70%). */
         public Cobranca(String cronVencidos, String cronCobrancasFuturas, int vencimentoDias) {

@@ -1113,6 +1113,24 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
     }
 
     @Test
+    void pagamentosExcluir_comRecepcaoEFinanceiro_passaPelaAutorizacao() throws Exception {
+        // #272: a exclusão de cobrança em aberto é da área de cobrança; liberado, o ID inexistente responde 404.
+        for (Role role : new Role[] {Role.RECEPCAO, Role.FINANCEIRO, Role.ADMIN}) {
+            User user = criarUsuario("pagamentos-excluir-" + role.name().toLowerCase() + "@email.com", role);
+            mvc.perform(delete("/pagamentos/999999").header(HttpHeaders.AUTHORIZATION, bearer(user)))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    void pagamentosExcluir_comProfissional_deveRetornar403() throws Exception {
+        User user = criarUsuario("pagamentos-excluir-profissional@email.com", Role.PROFISSIONAL);
+
+        mvc.perform(delete("/pagamentos/999999").header(HttpHeaders.AUTHORIZATION, bearer(user)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void pagamentosCriar_comUsuarioSemRoleAdmin_naoDeveCairNaRegraDeAdmin() throws Exception {
         User user = criarUsuario("pagamentos-post@email.com", Role.RECEPCAO);
 

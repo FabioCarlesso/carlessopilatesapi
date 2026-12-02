@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -26,6 +27,7 @@ import com.carlesso.pilatesapi.service.CustomUserDetailsService;
 import com.carlesso.pilatesapi.service.JwtService;
 import com.carlesso.pilatesapi.service.PagamentoCobrancaExporterService;
 import com.carlesso.pilatesapi.service.PagamentoCorrecaoService;
+import com.carlesso.pilatesapi.service.PagamentoExclusaoService;
 import com.carlesso.pilatesapi.service.PagamentoService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -68,6 +70,9 @@ class PagamentoControllerTest {
 
     @MockitoBean
     PagamentoCorrecaoService pagamentoCorrecaoService;
+
+    @MockitoBean
+    PagamentoExclusaoService pagamentoExclusaoService;
 
     @MockitoBean
     JwtService jwtService;
@@ -681,6 +686,41 @@ class PagamentoControllerTest {
     private UsernamePasswordAuthenticationToken adminAuth() {
         return new UsernamePasswordAuthenticationToken(
                 "admin@email.com", null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
+    }
+
+    @Test
+    void excluir_repassaOAutorAutenticadoERetorna204() throws Exception {
+        mockMvc.perform(delete("/pagamentos/1").principal(adminAuth())).andExpect(status().isNoContent());
+        verify(pagamentoExclusaoService).excluir(1L, "admin@email.com");
+    }
+
+    @Test
+    void excluir_pagamentoPago_retorna409() throws Exception {
+        doThrow(new ConflictException("Pagamento já confirmado não pode ser excluído"))
+                .when(pagamentoExclusaoService)
+                .excluir(eq(1L), any());
+
+        mockMvc.perform(delete("/pagamentos/1").principal(adminAuth()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Pagamento já confirmado não pode ser excluído"));
+    }
+
+    @Test
+    void excluir_complemento_retorna422() throws Exception {
+        doThrow(new BusinessException("Cobrança complementar de aula convertida não pode ser excluída"))
+                .when(pagamentoExclusaoService)
+                .excluir(eq(1L), any());
+
+        mockMvc.perform(delete("/pagamentos/1").principal(adminAuth())).andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
+    void excluir_inexistente_retorna404() throws Exception {
+        doThrow(new ResourceNotFoundException("Pagamento não encontrado: 1"))
+                .when(pagamentoExclusaoService)
+                .excluir(eq(1L), any());
+
+        mockMvc.perform(delete("/pagamentos/1").principal(adminAuth())).andExpect(status().isNotFound());
     }
 
     private void assertSort(Pageable pageable, Sort esperado) {

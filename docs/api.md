@@ -225,6 +225,7 @@ pagamento copiam esse horário. Sem ele, as aulas nascem sem horário e ficam fo
 | `GET` | `/pagamentos/paciente/{id}` | Listar pagamentos do paciente (paginado) |
 | `PATCH` | `/pagamentos/{id}/pagar` | Confirmar pagamento e gerar aulas; aceita `dataPagamento` e `formaPagamento` opcionais no corpo |
 | `PATCH` | `/pagamentos/{id}/pacote` | Ajustar o pacote (`aulasPacote`, `valor` opcional) de uma cobrança ainda não paga — mês proporcional (#262) |
+| `DELETE` | `/pagamentos/{id}` | Excluir pagamento `PENDENTE` ou `VENCIDO` lançado por engano, com os contatos de cobrança dele (#272) |
 | `PATCH` | `/pagamentos/{id}/correcao` | Corrigir valor e, opcionalmente, reduzir o pacote de um pagamento já pago, com `motivo` (#267, `ADMIN`) |
 | `GET` | `/pagamentos/{id}/correcoes` | Histórico de correções do pagamento, da mais recente para a mais antiga (#267, `ADMIN`) |
 | `GET` | `/pagamentos` | Listagem global paginada (gestão de inadimplência, `ADMIN`); filtros `status`, `vencimentoDe`, `vencimentoAte`, `pacienteId` e `formaPagamento` |
@@ -322,6 +323,19 @@ PATCH /pagamentos/34/correcao
 - A resposta é o pagamento com `corrigido: true`; toda resposta de pagamento traz `corrigido`.
 - `GET /pagamentos/{id}/correcoes` lista cada correção com valor, aulas e `periodoFim` antes e depois, aulas
   removidas, `motivo`, `registradoPor` e `registradoEm` (hora do estúdio).
+
+### Exclusão de pagamento em aberto
+
+Cobrança `PENDENTE` ou `VENCIDO` lançada por engano é apagada pela área de cobrança (#272):
+
+```
+DELETE /pagamentos/42
+```
+
+- `204` sem corpo. Os contatos de cobrança do pagamento são apagados junto.
+- `409`: pagamento já pago (use `PATCH /pagamentos/{id}/correcao`) ou com aulas vinculadas.
+- `422`: cobrança `COMPLEMENTO` de aula convertida.
+- Autorização: a mesma do restante de `/pagamentos/**` (`ADMIN`, `RECEPCAO`, `FINANCEIRO`).
 
 ### Confirmação e forma de pagamento
 

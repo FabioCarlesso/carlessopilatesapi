@@ -149,7 +149,7 @@ pacote cheio sozinha. Trocar de plano por um mês inativaria o anterior e faria 
 reduzido.
 
 - Cada pagamento guarda o próprio pacote (`aulasPacote`), de 1 até o pacote do plano. Ausente na criação, vale o do
-  plano; a renovação do scheduler sempre grava o do plano
+  plano; a renovação do scheduler (desligada desde a #271) sempre grava o do plano
 - As aulas são as **primeiras** `aulasPacote` datas a partir de `periodoInicio`, e o `periodoFim` é a última delas:
   com 5 sessões, o período termina na quinta aula e a renovação começa no dia seguinte. Se a viagem cai no meio do
   período, a recepção remarca as aulas
@@ -256,6 +256,25 @@ importado do seufisio com R$ 1000 e 5 aulas num plano de 4 aulas por R$ 800 (#26
   justamente do registro daquele mês. NFS-e já emitida para a competência precisa ser tratada à parte
 - O pagamento é lido com lock de escrita, como na confirmação e no ajuste de pacote
 - Toda resposta de pagamento traz `corrigido` (há correção registrada), calculado numa consulta só por página
+
+### Exclusão de pagamento em aberto
+
+Cobrança lançada por engano — duplicada, no plano ou período errado, de quem não vai continuar — ficava para sempre na
+inadimplência, no XLSX e no financeiro do paciente (#272). Agora a área de cobrança a apaga por
+`DELETE /pagamentos/{id}`:
+
+- Só `PENDENTE` ou `VENCIDO`. A cobrança em aberto ainda não gerou aulas (elas nascem na confirmação), então apagá-la não
+  mexe em agenda, repasse nem NFS-e. Pagamento `PAGO` não é apagado (`409`): valor e pacote dele se mudam pela
+  [correção](#correção-de-pagamento-pago)
+- Os contatos de cobrança do pagamento são apagados junto: são sobre uma dívida que deixa de existir
+- Pagamento com aula vinculada (não deveria haver, mas pode vir de importação): `409`, sem apagar nada
+- Cobrança `COMPLEMENTO` de aula convertida (#263): `422`. A conversão já somou o valor dela ao `valor_base` da aula, e
+  apagá-la deixaria o repasse inflado
+- Apagada a cobrança, o período fica livre: outra pode ser lançada no mesmo `periodoInicio`
+- O pagamento é lido com lock de escrita, como na confirmação e no ajuste de pacote. A exclusão é física, sem
+  histórico em tabela: fica uma linha de log com paciente, plano, valor, período, status, contatos apagados e usuário
+- Com a geração automática ligada, apagar a cobrança mais recente de um plano ativo faria o scheduler recriá-la no dia
+  seguinte. Por isso a geração está [desligada](#scheduler-processos-automáticos) desde a #271
 
 ### Contatos de cobrança
 
@@ -804,7 +823,14 @@ superclasse `EntidadeAuditavel`. Nenhum service preenche esses campos, e o que o
 | Cron (default) | Horário | Ação | Propriedade |
 |---|---|---|---|
 | `0 0 6 * * *` | 06:00 todo dia | Marca como `VENCIDO` pagamentos `PENDENTE` com `dataVencimento` passada | `app.cobranca.cron-vencidos` (env `APP_COBRANCA_CRON_VENCIDOS`) |
-| `0 0 7 * * *` | 07:00 todo dia | Gera cobranças futuras para planos ativos quando faltam ≤ 7 dias para o fim do período atual; a renovação começa no dia seguinte ao `periodoFim` anterior e termina na última aula do novo pacote (#243). Só pacotes contam: o complemento de aula convertida (#263) é ignorado. A primeira cobrança de um plano sem cobranças segue a regra abaixo (#266) | `app.cobranca.cron-cobrancas-futuras` (env `APP_COBRANCA_CRON_COBRANCAS_FUTURAS`) |
+| `-` (desligado, #271) | 07:00 todo dia quando ligado (`0 0 7 * * *`) | Gera cobranças futuras para planos ativos quando faltam ≤ 7 dias para o fim do período atual; a renovação começa no dia seguinte ao `periodoFim` anterior e termina na última aula do novo pacote (#243). Só pacotes contam: o complemento de aula convertida (#263) é ignorado. A primeira cobrança de um plano sem cobranças segue a regra abaixo (#266) | `app.cobranca.cron-cobrancas-futuras` (env `APP_COBRANCA_CRON_COBRANCAS_FUTURAS`) |
+
+**Geração automática desligada (#271).** Depois da virada do seufisio, a clínica prefere lançar a próxima cobrança à
+mão quando o pacote acaba, acertando pacote, valor e reserva com o paciente antes. Por isso o padrão de
+`app.cobranca.cron-cobrancas-futuras` é `-`, e nenhuma renovação nasce sozinha: a recepção lança pelo
+`POST /pagamentos`, informando o `periodoInicio`. A subida registra no log se a geração está ligada ou desligada. O
+código continua: definir `APP_COBRANCA_CRON_COBRANCAS_FUTURAS` com um cron (ex.: `0 0 7 * * *`) a religa, com as regras
+abaixo. A marcação de `VENCIDO` continua ligada e não aceita `-`.
 
 **Primeira cobrança de um plano (#266).** Antes, o plano ativo sem nenhuma cobrança recebia uma começando no dia do
 scheduler, o que cobrava duas vezes o mês de quem trocava de plano (o caso real: dezembro pago no plano antigo e

@@ -48,4 +48,32 @@ class AppPropertiesTest {
                 .isInstanceOf(ConfigurationPropertiesBindException.class)
                 .hasMessageContaining("Could not bind properties to 'AppProperties'"));
     }
+
+    @Test
+    void deveAceitarTracoParaDesligarAGeracaoAutomatica() {
+        contextRunner
+                .withPropertyValues("app.cobranca.cron-cobrancas-futuras=-")
+                .run(context -> {
+                    AppProperties.Cobranca cobranca =
+                            context.getBean(AppProperties.class).cobranca();
+                    assertThat(cobranca.cronCobrancasFuturas()).isEqualTo("-");
+                    assertThat(cobranca.geracaoAutomaticaLigada()).isFalse();
+                });
+    }
+
+    @Test
+    void geracaoAutomaticaLigadaComCronValido() {
+        contextRunner.run(context -> assertThat(
+                        context.getBean(AppProperties.class).cobranca().geracaoAutomaticaLigada())
+                .isTrue());
+    }
+
+    @Test
+    void naoDeveAceitarTracoNoCronDeVencidos() {
+        // O job de VENCIDO continua obrigatório (#271): só a geração de cobranças futuras pode ser desligada.
+        contextRunner
+                .withPropertyValues("app.cobranca.cron-vencidos=-")
+                .run(context ->
+                        assertThat(context).hasFailed().getFailure().hasStackTraceContaining("cobranca.cronVencidos"));
+    }
 }
