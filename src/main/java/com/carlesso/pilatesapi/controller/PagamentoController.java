@@ -13,6 +13,7 @@ import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
 import com.carlesso.pilatesapi.service.ContatoCobrancaService;
 import com.carlesso.pilatesapi.service.PagamentoCobrancaExporterService;
 import com.carlesso.pilatesapi.service.PagamentoCorrecaoService;
+import com.carlesso.pilatesapi.service.PagamentoExclusaoService;
 import com.carlesso.pilatesapi.service.PagamentoService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -48,16 +49,19 @@ public class PagamentoController {
     private final ContatoCobrancaService contatoCobrancaService;
     private final PagamentoCobrancaExporterService cobrancaExporter;
     private final PagamentoCorrecaoService correcaoService;
+    private final PagamentoExclusaoService exclusaoService;
 
     public PagamentoController(
             PagamentoService service,
             ContatoCobrancaService contatoCobrancaService,
             PagamentoCobrancaExporterService cobrancaExporter,
-            PagamentoCorrecaoService correcaoService) {
+            PagamentoCorrecaoService correcaoService,
+            PagamentoExclusaoService exclusaoService) {
         this.service = service;
         this.contatoCobrancaService = contatoCobrancaService;
         this.cobrancaExporter = cobrancaExporter;
         this.correcaoService = correcaoService;
+        this.exclusaoService = exclusaoService;
     }
 
     @Operation(
@@ -253,6 +257,26 @@ public class PagamentoController {
             @Parameter(description = "ID do pagamento") @PathVariable Long id,
             @RequestBody @Valid PagamentoPacoteRequestDTO dto) {
         return ResponseEntity.ok(service.ajustarPacote(id, dto));
+    }
+
+    @Operation(
+            summary = "Excluir pagamento em aberto",
+            description =
+                    """
+                    Apaga um pagamento `PENDENTE` ou `VENCIDO` lançado por engano (#272), junto com os contatos de
+                    cobrança dele. A cobrança em aberto ainda não gerou aulas, então a exclusão não mexe em agenda,
+                    repasse nem NFS-e. Pagamento pago não é excluído: valor e pacote dele se mudam pela correção.""")
+    @ApiResponses({
+        @ApiResponse(responseCode = "204", description = "Pagamento excluído"),
+        @ApiResponse(responseCode = "404", description = "Pagamento não encontrado"),
+        @ApiResponse(responseCode = "409", description = "Pagamento já pago ou com aulas vinculadas"),
+        @ApiResponse(responseCode = "422", description = "Cobrança complementar de aula convertida")
+    })
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> excluir(
+            @Parameter(description = "ID do pagamento") @PathVariable Long id, Authentication authentication) {
+        exclusaoService.excluir(id, authentication.getName());
+        return ResponseEntity.noContent().build();
     }
 
     @Operation(
