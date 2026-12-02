@@ -6,6 +6,7 @@ import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
 import com.carlesso.pilatesapi.entity.enums.TipoCobranca;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -52,6 +53,9 @@ public interface PagamentoRepository extends JpaRepository<Pagamento, Long>, Jpa
      * complemento de uma aula convertida (#263) não é período do plano.
      */
     Optional<Pagamento> findTopByPlanoAndTipoOrderByPeriodoFimDesc(Plano plano, TipoCobranca tipo);
+
+    /** Cobranças complementares das aulas informadas (#263): as aulas reservadas já convertidas. */
+    List<Pagamento> findByAulaComplementoIdIn(Collection<Long> aulaIds);
 
     /**
      * Fim do último período cobrado do paciente em <b>outros</b> planos (#266), em qualquer status: na troca de plano,

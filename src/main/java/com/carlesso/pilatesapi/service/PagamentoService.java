@@ -18,6 +18,7 @@ import com.carlesso.pilatesapi.exception.ResourceNotFoundException;
 import com.carlesso.pilatesapi.metrics.BusinessMetrics;
 import com.carlesso.pilatesapi.repository.AulaRepository;
 import com.carlesso.pilatesapi.repository.PacienteRepository;
+import com.carlesso.pilatesapi.repository.PagamentoCorrecaoRepository;
 import com.carlesso.pilatesapi.repository.PagamentoRepository;
 import com.carlesso.pilatesapi.repository.PlanoRepository;
 import com.carlesso.pilatesapi.util.PaginacaoGuard;
@@ -27,6 +28,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -75,6 +77,7 @@ public class PagamentoService {
     private final AppProperties appProperties;
     private final BusinessMetrics businessMetrics;
     private final Clock relogio;
+    private final PagamentoCorrecaoRepository pagamentoCorrecaoRepository;
 
     @Autowired
     public PagamentoService(
@@ -85,6 +88,7 @@ public class PagamentoService {
             AulaRepository aulaRepository,
             AppProperties appProperties,
             BusinessMetrics businessMetrics,
+            PagamentoCorrecaoRepository pagamentoCorrecaoRepository,
             @Value("${app.fuso-horario:America/Sao_Paulo}") String fusoHorario) {
         this(
                 pagamentoRepository,
@@ -94,6 +98,7 @@ public class PagamentoService {
                 aulaRepository,
                 appProperties,
                 businessMetrics,
+                pagamentoCorrecaoRepository,
                 Clock.system(ZoneId.of(fusoHorario)));
     }
 
@@ -105,7 +110,9 @@ public class PagamentoService {
             AulaRepository aulaRepository,
             AppProperties appProperties,
             BusinessMetrics businessMetrics,
+            PagamentoCorrecaoRepository pagamentoCorrecaoRepository,
             Clock relogio) {
+        this.pagamentoCorrecaoRepository = pagamentoCorrecaoRepository;
         this.relogio = relogio;
         this.pagamentoRepository = pagamentoRepository;
         this.pacienteRepository = pacienteRepository;
@@ -544,11 +551,17 @@ public class PagamentoService {
                 : aulaRepository.contarPorPagamento(ids).stream()
                         .collect(Collectors.toMap(
                                 AulaRepository.ContadoresAulasPagamentoProjection::getPagamentoId, c -> c));
+        // Pagamentos com correção registrada (#267), também numa consulta só.
+        // HashSet, e não Set.copyOf: o pagamento ainda sem id (nulo) não pode lançar NPE no contains.
+        Set<Long> corrigidos = ids.isEmpty()
+                ? new HashSet<>()
+                : new HashSet<>(pagamentoCorrecaoRepository.findPagamentoIdsCorrigidos(ids));
         return pagina.map(p -> {
             var c = contadores.get(p.getId());
-            return c == null
+            PagamentoResponseDTO dto = c == null
                     ? PagamentoResponseDTO.from(p)
                     : PagamentoResponseDTO.from(p, c.getRealizadas(), c.getSemProfissional());
+            return dto.comCorrigido(corrigidos.contains(p.getId()));
         });
     }
 

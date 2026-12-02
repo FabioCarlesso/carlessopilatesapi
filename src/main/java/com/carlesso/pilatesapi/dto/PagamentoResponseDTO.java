@@ -34,7 +34,83 @@ public record PagamentoResponseDTO(
         @Schema(description = "Percentual do valor da sessão cobrado por aula reservada (#263); nulo sem reserva")
                 BigDecimal percentualReserva,
         @Schema(description = "Aula convertida cuja diferença esta cobrança COMPLEMENTO cobra (#263)")
-                Long aulaComplementoId) {
+                Long aulaComplementoId,
+        @Schema(description = "O pagamento tem correção registrada pelo ADMIN (#267)") boolean corrigido) {
+
+    /** Formato anterior à #267, sem a indicação de correção. */
+    public PagamentoResponseDTO(
+            Long id,
+            Long pacienteId,
+            String pacienteNome,
+            Long planoId,
+            BigDecimal valor,
+            StatusPagamento status,
+            LocalDate dataPagamento,
+            FormaPagamento formaPagamento,
+            LocalDate dataVencimento,
+            LocalDate periodoInicio,
+            LocalDate periodoFim,
+            int aulasPacote,
+            BigDecimal valorPorAula,
+            long aulasRealizadas,
+            long aulasSemProfissional,
+            TipoCobranca tipo,
+            LocalDate reservaInicio,
+            LocalDate reservaFim,
+            int aulasReservadas,
+            BigDecimal percentualReserva,
+            Long aulaComplementoId) {
+        this(
+                id,
+                pacienteId,
+                pacienteNome,
+                planoId,
+                valor,
+                status,
+                dataPagamento,
+                formaPagamento,
+                dataVencimento,
+                periodoInicio,
+                periodoFim,
+                aulasPacote,
+                valorPorAula,
+                aulasRealizadas,
+                aulasSemProfissional,
+                tipo,
+                reservaInicio,
+                reservaFim,
+                aulasReservadas,
+                percentualReserva,
+                aulaComplementoId,
+                false);
+    }
+
+    /** A mesma resposta, marcando se o pagamento tem correção registrada (#267). */
+    public PagamentoResponseDTO comCorrigido(boolean corrigido) {
+        return new PagamentoResponseDTO(
+                id,
+                pacienteId,
+                pacienteNome,
+                planoId,
+                valor,
+                status,
+                dataPagamento,
+                formaPagamento,
+                dataVencimento,
+                periodoInicio,
+                periodoFim,
+                aulasPacote,
+                valorPorAula,
+                aulasRealizadas,
+                aulasSemProfissional,
+                tipo,
+                reservaInicio,
+                reservaFim,
+                aulasReservadas,
+                percentualReserva,
+                aulaComplementoId,
+                corrigido);
+    }
 
     /** Sem contadores: para o pagamento que ainda não tem aulas (recém-criado ou pendente). */
     public static PagamentoResponseDTO from(Pagamento pagamento) {
@@ -71,7 +147,8 @@ public record PagamentoResponseDTO(
                 pagamento.getPercentualReserva(),
                 pagamento.getAulaComplemento() != null
                         ? pagamento.getAulaComplemento().getId()
-                        : null);
+                        : null,
+                false);
     }
 
     /** Cobrança de pacote sem reserva: o formato anterior à #263. */

@@ -1143,6 +1143,34 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
                 .andExpect(jsonPath("$.detail").value("Acesso negado"));
     }
 
+    @ParameterizedTest(name = "{0} -> 403")
+    @CsvSource({"RECEPCAO", "FINANCEIRO", "PROFISSIONAL"})
+    void correcaoDePagamento_semRoleAdmin_deveRetornar403(Role papel) throws Exception {
+        User user = criarUsuario("correcao-" + papel.name().toLowerCase() + "@email.com", papel);
+
+        // #267: corrigir pagamento pago é só do ADMIN, mesmo para quem acessa o restante de /pagamentos/**.
+        mvc.perform(patch("/pagamentos/999999/correcao")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(user))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"valor\": 800.00, \"motivo\": \"Correção\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/pagamentos/999999/correcoes").header(HttpHeaders.AUTHORIZATION, bearer(user)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void correcaoDePagamento_comAdmin_pagamentoInexistente_deveRetornar404() throws Exception {
+        User admin = criarUsuario("correcao-admin@email.com", Role.ADMIN);
+
+        mvc.perform(patch("/pagamentos/999999/correcao")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"valor\": 800.00, \"motivo\": \"Correção\"}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/pagamentos/999999/correcoes").header(HttpHeaders.AUTHORIZATION, bearer(admin)))
+                .andExpect(status().isNotFound());
+    }
+
     @Test
     void cobrancas_semToken_deveRetornar401() throws Exception {
         mvc.perform(get("/pagamentos/999999/cobrancas")).andExpect(status().isUnauthorized());
