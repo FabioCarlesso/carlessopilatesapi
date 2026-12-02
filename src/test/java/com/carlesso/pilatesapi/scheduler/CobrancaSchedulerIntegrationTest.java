@@ -24,10 +24,12 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
@@ -66,6 +68,17 @@ class CobrancaSchedulerIntegrationTest extends PostgresTestcontainerSupport {
 
     @Autowired
     private MeterRegistry meterRegistry;
+
+    @Value("${app.fuso-horario:America/Sao_Paulo}")
+    private String fusoHorario;
+
+    /**
+     * Hoje no fuso da clínica, o mesmo relógio que a geração de cobranças usa. {@code LocalDate.now()} usa o fuso da
+     * JVM (UTC na CI) e, entre 21h e meia-noite de Brasília, já está no dia seguinte: a conta de dias erra por um.
+     */
+    private LocalDate hoje() {
+        return LocalDate.now(ZoneId.of(fusoHorario));
+    }
 
     @BeforeEach
     void limpar() {
@@ -187,10 +200,10 @@ class CobrancaSchedulerIntegrationTest extends PostgresTestcontainerSupport {
     void gerarCobrancasFuturas_geraPagamentoQuandoFaltam7DiasOuMenosParaFimDoPeriodo() {
         Paciente paciente = pacienteRepository.save(paciente("Bia", "bia@email.com", "22233344455", true));
         Plano plano = planoRepository.save(plano(paciente));
-        LocalDate periodoFim = LocalDate.now().plusDays(6);
+        LocalDate periodoFim = hoje().plusDays(6);
         LocalDate periodoInicio = periodoFim.minusMonths(1).plusDays(1);
-        pagamentoRepository.save(pagamento(
-                paciente, plano, StatusPagamento.PENDENTE, LocalDate.now().plusDays(10), periodoInicio, periodoFim));
+        pagamentoRepository.save(
+                pagamento(paciente, plano, StatusPagamento.PENDENTE, hoje().plusDays(10), periodoInicio, periodoFim));
 
         scheduler.gerarCobrancasFuturas();
 
@@ -202,10 +215,10 @@ class CobrancaSchedulerIntegrationTest extends PostgresTestcontainerSupport {
     void gerarCobrancasFuturas_naoGeraPagamentoQuandoPeriodoAindaEstaLonge() {
         Paciente paciente = pacienteRepository.save(paciente("Bia", "bia@email.com", "22233344455", true));
         Plano plano = planoRepository.save(plano(paciente));
-        LocalDate periodoFim = LocalDate.now().plusDays(15);
+        LocalDate periodoFim = hoje().plusDays(15);
         LocalDate periodoInicio = periodoFim.minusMonths(1).plusDays(1);
-        pagamentoRepository.save(pagamento(
-                paciente, plano, StatusPagamento.PENDENTE, LocalDate.now().plusDays(10), periodoInicio, periodoFim));
+        pagamentoRepository.save(
+                pagamento(paciente, plano, StatusPagamento.PENDENTE, hoje().plusDays(10), periodoInicio, periodoFim));
 
         scheduler.gerarCobrancasFuturas();
 
@@ -241,10 +254,10 @@ class CobrancaSchedulerIntegrationTest extends PostgresTestcontainerSupport {
     void gerarCobrancasFuturas_naoGeraCobrancaDuplicadaParaProximoPeriodo() {
         Paciente paciente = pacienteRepository.save(paciente("Eva", "eva@email.com", "55566677788", true));
         Plano plano = planoRepository.save(plano(paciente));
-        LocalDate periodoFim = LocalDate.now().plusDays(5);
+        LocalDate periodoFim = hoje().plusDays(5);
         LocalDate periodoInicio = periodoFim.minusMonths(1).plusDays(1);
-        pagamentoRepository.save(pagamento(
-                paciente, plano, StatusPagamento.PENDENTE, LocalDate.now().plusDays(10), periodoInicio, periodoFim));
+        pagamentoRepository.save(
+                pagamento(paciente, plano, StatusPagamento.PENDENTE, hoje().plusDays(10), periodoInicio, periodoFim));
         LocalDate proximoPeriodoInicio = periodoFim.plusDays(1);
         LocalDate proximoPeriodoFim = proximoPeriodoInicio.plusMonths(1).minusDays(1);
         pagamentoRepository.save(pagamento(
@@ -272,11 +285,11 @@ class CobrancaSchedulerIntegrationTest extends PostgresTestcontainerSupport {
                 paciente,
                 antigo,
                 StatusPagamento.PAGO,
-                LocalDate.now().minusDays(5),
-                LocalDate.now().minusDays(10),
-                LocalDate.now().plusDays(20)));
+                hoje().minusDays(5),
+                hoje().minusDays(10),
+                hoje().plusDays(20)));
         Plano novo = plano(paciente);
-        novo.setDataInicio(LocalDate.now());
+        novo.setDataInicio(hoje());
         planoRepository.save(novo);
 
         scheduler.gerarCobrancasFuturas();
@@ -289,20 +302,15 @@ class CobrancaSchedulerIntegrationTest extends PostgresTestcontainerSupport {
         // #263: o complemento de uma aula convertida não é período do plano, mesmo terminando depois do pacote.
         Paciente paciente = pacienteRepository.save(paciente("Ana", "ana@email.com", "11122233344", true));
         Plano plano = planoRepository.save(plano(paciente));
-        pagamentoRepository.save(pagamento(
-                paciente,
-                plano,
-                StatusPagamento.PAGO,
-                LocalDate.now(),
-                LocalDate.now().minusDays(25),
-                LocalDate.now().plusDays(2)));
+        pagamentoRepository.save(
+                pagamento(paciente, plano, StatusPagamento.PAGO, hoje(), hoje().minusDays(25), hoje().plusDays(2)));
         Pagamento complemento = pagamento(
                 paciente,
                 plano,
                 StatusPagamento.PENDENTE,
-                LocalDate.now().plusDays(10),
-                LocalDate.now().plusDays(30),
-                LocalDate.now().plusDays(30));
+                hoje().plusDays(10),
+                hoje().plusDays(30),
+                hoje().plusDays(30));
         complemento.setTipo(TipoCobranca.COMPLEMENTO);
         complemento.setAulasPacote(1);
         pagamentoRepository.save(complemento);
@@ -312,7 +320,7 @@ class CobrancaSchedulerIntegrationTest extends PostgresTestcontainerSupport {
         assertThat(pagamentoRepository.findAll())
                 .filteredOn(p -> p.getTipo() == TipoCobranca.PACOTE)
                 .extracting(Pagamento::getPeriodoInicio)
-                .contains(LocalDate.now().plusDays(3));
+                .contains(hoje().plusDays(3));
     }
 
     @Test
