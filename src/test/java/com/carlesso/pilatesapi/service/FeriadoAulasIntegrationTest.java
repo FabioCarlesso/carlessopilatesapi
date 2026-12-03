@@ -32,10 +32,17 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
 /** Aula de feriado (#244) contra o PostgreSQL: marcação pelo bloqueio, desfazer e geração do pacote. */
 @PostgresDataJpaTest
 class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
+
+    /** Feriado é bloqueio do estúdio: só o ADMIN cadastra (#274). */
+    private static final Authentication ADMIN = new UsernamePasswordAuthenticationToken(
+            "admin@carlesso.com", null, java.util.List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
 
     private static final LocalDate FERIADO = LocalDate.of(2026, 11, 16); // segunda
 
@@ -78,7 +85,7 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
                 bloqueioRepository,
                 disponibilidadeRepository,
                 sessaoRepository);
-        bloqueioService = new BloqueioAgendaService(bloqueioRepository, aulaService);
+        bloqueioService = new BloqueioAgendaService(bloqueioRepository, aulaService, profissionalRepository, null);
         pacienteService =
                 new PacienteService(pacienteRepository, tomadorRepository, profissionalRepository, aulaService);
     }
@@ -92,7 +99,7 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
         Long outroDia = aula(ana, FERIADO.plusDays(2), false);
         limpar();
 
-        Long bloqueio = bloqueioService.criar(feriado(FERIADO, FERIADO)).id();
+        Long bloqueio = bloqueioService.criar(feriado(FERIADO, FERIADO), ADMIN).id();
         limpar();
 
         assertFeriado(pendente, bloqueio);
@@ -112,10 +119,22 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
         limpar();
 
         bloqueioService.criar(
-                new BloqueioAgendaRequestDTO(FERIADO, FERIADO, null, null, "Manutenção", TipoBloqueio.OUTRO));
-        bloqueioService.criar(new BloqueioAgendaRequestDTO(
-                FERIADO, FERIADO, LocalTime.of(8, 0), LocalTime.of(12, 0), "Meio feriado", TipoBloqueio.FERIADO));
-        bloqueioService.criar(new BloqueioAgendaRequestDTO(FERIADO, FERIADO, null, null, "Sem tipo", null));
+                new BloqueioAgendaRequestDTO(
+                        FERIADO, FERIADO, null, null, "Manutenção", TipoBloqueio.OUTRO, null, null),
+                ADMIN);
+        bloqueioService.criar(
+                new BloqueioAgendaRequestDTO(
+                        FERIADO,
+                        FERIADO,
+                        LocalTime.of(8, 0),
+                        LocalTime.of(12, 0),
+                        "Meio feriado",
+                        TipoBloqueio.FERIADO,
+                        null,
+                        null),
+                ADMIN);
+        bloqueioService.criar(
+                new BloqueioAgendaRequestDTO(FERIADO, FERIADO, null, null, "Sem tipo", null, null, null), ADMIN);
         limpar();
 
         assertNaoMarcada(aula);
@@ -125,16 +144,17 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
     void excluirFeriado_desfazAMarcacaoEOutroFeriadoNaMesmaDataAssume() {
         Long aula = aula(pagamento(paciente("Ana")), FERIADO, false);
         limpar();
-        Long primeiro = bloqueioService.criar(feriado(FERIADO, FERIADO)).id();
-        Long segundo =
-                bloqueioService.criar(feriado(FERIADO.minusDays(1), FERIADO)).id();
+        Long primeiro = bloqueioService.criar(feriado(FERIADO, FERIADO), ADMIN).id();
+        Long segundo = bloqueioService
+                .criar(feriado(FERIADO.minusDays(1), FERIADO), ADMIN)
+                .id();
         limpar();
 
-        bloqueioService.excluir(primeiro);
+        bloqueioService.excluir(primeiro, ADMIN);
         limpar();
         assertFeriado(aula, segundo);
 
-        bloqueioService.excluir(segundo);
+        bloqueioService.excluir(segundo, ADMIN);
         limpar();
         assertNaoMarcada(aula);
     }
@@ -145,10 +165,10 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
         Long antiga = aula(pagamento, FERIADO, false);
         Long nova = aula(pagamento, FERIADO.plusDays(7), false);
         limpar();
-        Long bloqueio = bloqueioService.criar(feriado(FERIADO, FERIADO)).id();
+        Long bloqueio = bloqueioService.criar(feriado(FERIADO, FERIADO), ADMIN).id();
         limpar();
 
-        bloqueioService.atualizar(bloqueio, feriado(FERIADO.plusDays(7), FERIADO.plusDays(7)));
+        bloqueioService.atualizar(bloqueio, feriado(FERIADO.plusDays(7), FERIADO.plusDays(7)), ADMIN);
         limpar();
         assertNaoMarcada(antiga);
         assertFeriado(nova, bloqueio);
@@ -156,7 +176,15 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
         bloqueioService.atualizar(
                 bloqueio,
                 new BloqueioAgendaRequestDTO(
-                        FERIADO.plusDays(7), FERIADO.plusDays(7), null, null, "Era evento", TipoBloqueio.OUTRO));
+                        FERIADO.plusDays(7),
+                        FERIADO.plusDays(7),
+                        null,
+                        null,
+                        "Era evento",
+                        TipoBloqueio.OUTRO,
+                        null,
+                        null),
+                ADMIN);
         limpar();
         assertNaoMarcada(nova);
     }
@@ -165,12 +193,14 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
     void editarFeriado_soOMotivo_mantemAMarcacao() {
         Long aula = aula(pagamento(paciente("Ana")), FERIADO, false);
         limpar();
-        Long bloqueio = bloqueioService.criar(feriado(FERIADO, FERIADO)).id();
+        Long bloqueio = bloqueioService.criar(feriado(FERIADO, FERIADO), ADMIN).id();
         limpar();
 
         bloqueioService.atualizar(
                 bloqueio,
-                new BloqueioAgendaRequestDTO(FERIADO, FERIADO, null, null, "Proclamação", TipoBloqueio.FERIADO));
+                new BloqueioAgendaRequestDTO(
+                        FERIADO, FERIADO, null, null, "Proclamação", TipoBloqueio.FERIADO, null, null),
+                ADMIN);
         limpar();
 
         assertFeriado(aula, bloqueio);
@@ -185,7 +215,7 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
         // A cobrança guarda o próprio pacote (#262): o do plano trocado para 1x/semana.
         pagamento.setAulasPacote(4);
         pagamento.setPeriodoInicio(LocalDate.of(2026, 11, 2));
-        Long bloqueio = bloqueioService.criar(feriado(FERIADO, FERIADO)).id();
+        Long bloqueio = bloqueioService.criar(feriado(FERIADO, FERIADO), ADMIN).id();
         limpar();
 
         List<Aula> aulas = aulaService.gerarAulas(entityManager.find(Pagamento.class, pagamento.getId()));
@@ -216,7 +246,7 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
         Long doBruno = aula(semPadrao, FERIADO, false);
         limpar();
 
-        bloqueioService.criar(feriado(FERIADO, FERIADO));
+        bloqueioService.criar(feriado(FERIADO, FERIADO), ADMIN);
         limpar();
 
         // Realizada pelo feriado, a aula gera repasse: sem profissional, ele não teria dono.
@@ -243,7 +273,7 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
     @Test
     void remarcarParaFeriado_marcaAAulaNaHoraEEditarOMotivoNaoMudaNada() {
         Long aula = aula(pagamento(paciente("Ana")), FERIADO.plusDays(1), false);
-        Long bloqueio = bloqueioService.criar(feriado(FERIADO, FERIADO)).id();
+        Long bloqueio = bloqueioService.criar(feriado(FERIADO, FERIADO), ADMIN).id();
         limpar();
 
         var remarcada = aulaService.remarcar(aula, FERIADO, LocalTime.of(10, 0));
@@ -255,7 +285,9 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
 
         bloqueioService.atualizar(
                 bloqueio,
-                new BloqueioAgendaRequestDTO(FERIADO, FERIADO, null, null, "Outro nome", TipoBloqueio.FERIADO));
+                new BloqueioAgendaRequestDTO(
+                        FERIADO, FERIADO, null, null, "Outro nome", TipoBloqueio.FERIADO, null, null),
+                ADMIN);
         limpar();
         assertFeriado(aula, bloqueio);
     }
@@ -267,7 +299,7 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
         Long aula = aula(pagamento(inativo), FERIADO, false);
         limpar();
 
-        bloqueioService.criar(feriado(FERIADO, FERIADO));
+        bloqueioService.criar(feriado(FERIADO, FERIADO), ADMIN);
         limpar();
 
         // Marcada, ela contaria como realizada nas séries sem filtro de ativo e voltaria realizada numa reativação.
@@ -283,7 +315,7 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
         Pagamento pagamento = pagamento(paciente);
         Long noFeriado = aula(pagamento, FERIADO, false);
         Long outroDia = aula(pagamento, FERIADO.plusDays(2), false);
-        Long bloqueio = bloqueioService.criar(feriado(FERIADO, FERIADO)).id();
+        Long bloqueio = bloqueioService.criar(feriado(FERIADO, FERIADO), ADMIN).id();
         limpar();
         assertNaoMarcada(noFeriado);
 
@@ -309,13 +341,13 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
             aula(pagamento(paciente("Ocupa" + i)), FERIADO, true, oito, camila);
         }
         Long semVaga = aula(pagamento(paciente("Ana")), FERIADO, false, oito, null);
-        Long bloqueio = bloqueioService.criar(feriado(FERIADO, FERIADO)).id();
+        Long bloqueio = bloqueioService.criar(feriado(FERIADO, FERIADO), ADMIN).id();
         limpar();
         // Na aula de feriado a atribuição não confere vaga.
         aulaService.atribuirProfissional(semVaga, camila.getId());
         limpar();
 
-        bloqueioService.excluir(bloqueio);
+        bloqueioService.excluir(bloqueio, ADMIN);
         limpar();
 
         Aula aula = aulaRepository.findById(semVaga).orElseThrow();
@@ -329,10 +361,10 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
         LocalTime oito = LocalTime.of(8, 0);
         aula(pagamento(paciente("Ocupa")), FERIADO, true, oito, camila);
         Long comVaga = aula(pagamento(paciente("Ana")), FERIADO, false, oito, camila);
-        Long bloqueio = bloqueioService.criar(feriado(FERIADO, FERIADO)).id();
+        Long bloqueio = bloqueioService.criar(feriado(FERIADO, FERIADO), ADMIN).id();
         limpar();
 
-        bloqueioService.excluir(bloqueio);
+        bloqueioService.excluir(bloqueio, ADMIN);
         limpar();
 
         Aula aula = aulaRepository.findById(comVaga).orElseThrow();
@@ -355,7 +387,7 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
     }
 
     private static BloqueioAgendaRequestDTO feriado(LocalDate inicio, LocalDate fim) {
-        return new BloqueioAgendaRequestDTO(inicio, fim, null, null, "Feriado", TipoBloqueio.FERIADO);
+        return new BloqueioAgendaRequestDTO(inicio, fim, null, null, "Feriado", TipoBloqueio.FERIADO, null, null);
     }
 
     private void limpar() {

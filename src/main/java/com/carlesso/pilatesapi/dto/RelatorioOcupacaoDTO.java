@@ -40,7 +40,8 @@ public record RelatorioOcupacaoDTO(
      * Um horário de um profissional num dia da semana.
      *
      * @param capacidade {@code null} quando a célula não conta vaga (sem profissional ou sem horário)
-     * @param vagas {@code null} quando a célula não conta vaga; {@code 0} fora da disponibilidade do profissional
+     * @param vagas {@code null} quando a célula não conta vaga; {@code 0} fora da disponibilidade do profissional ou
+     *     com a agenda dele bloqueada no horário
      * @param dentroDaDisponibilidade {@code null} quando a célula não conta vaga; {@code true} também para o
      *     profissional sem faixas cadastradas
      * @param listaEspera inscritos ativos cuja faixa contém o horário da célula, no mesmo dia da semana ({@code 0} sem
@@ -57,7 +58,12 @@ public record RelatorioOcupacaoDTO(
             boolean lotado,
             Boolean dentroDaDisponibilidade,
             int listaEspera,
-            List<Aluno> alunos) {}
+            List<Aluno> alunos,
+            @Schema(
+                            description =
+                                    "Agenda do profissional bloqueada no horário (#274): a célula não oferece vaga nem"
+                                            + " soma capacidade")
+                    boolean bloqueada) {}
 
     public record ProfissionalResumo(Long id, String nome) {}
 

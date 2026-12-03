@@ -344,6 +344,14 @@ inadimplência, no XLSX e no financeiro do paciente (#272). Agora a área de cob
 ## Bloqueios de Agenda
 
 - Registram períodos em que o estúdio não funciona: feriados, manutenção de equipamentos, eventos, férias coletivas
+- **Bloqueio da agenda do profissional** (#274): com `profissionalId`, o bloqueio vale só para a agenda desse
+  profissional — atendimento em outro local, família, treino, compromisso pessoal. O **motivo é opcional** (o fisio não
+  precisa dizer por que não atende); no bloqueio do estúdio, sem `profissionalId`, continua obrigatório
+- **Avulso ou toda semana** (#274): sem `diasSemana`, o bloqueio vale para cada dia de `dataInicio` a `dataFim`. Com
+  `diasSemana` (ex.: `["TUESDAY"]`), vale só nesses dias da semana dentro da vigência, e `dataFim` pode faltar —
+  recorrente sem fim, até ser encerrado. **Encerrar** é preencher `dataFim` pelo `PUT`: as semanas anteriores continuam
+  registradas. Exceção pontual dentro da recorrência ("só nesta terça não") não existe: encerre e crie outra
+- `FERIADO` é sempre do estúdio e avulso: com `profissionalId` ou `diasSemana`, retorna `400`. Só ele marca aulas
 - **Tipo** (#244): `FERIADO` ou `OUTRO` (ausente no corpo = `OUTRO`; os bloqueios anteriores à V48 viraram `OUTRO`)
 - **Feriado de dia inteiro marca as aulas.** A aula que cai num bloqueio `FERIADO` sem faixa de horário fica
   `realizada = true` e `feriado = true`: o aluno pagou por ela, então **gera repasse** pelo profissional da aula,
@@ -367,15 +375,17 @@ inadimplência, no XLSX e no financeiro do paciente (#272). Agora a área de cob
     no horário. A aula de feriado sem profissional entra em `aulasSemProfissional` do pagamento
 - **Fora o feriado, o bloqueio é informativo, nunca bloqueante.** Não impede a geração automática de aulas, o agendamento de sessões nem a remarcação para uma data bloqueada (a remarcação para um feriado marca a aula, como descrito acima). A decisão de negócio (#171) foi que existem exceções legítimas — a turma que treina no feriado — e uma recusa automática obrigaria a recepção a apagar o bloqueio para registrar a exceção. O contrato é avisar, via `GET /bloqueios`, e deixar a decisão humana
 - Consequência assumida: um feriado no meio do mês continua gerando aula, e cabe à recepção decidir entre manter e remarcar (`PATCH /aulas/{id}/remarcar`). O ganho da funcionalidade é enxergar o conflito na agenda em vez de descobri-lo no dia
-- `dataInicio` e `dataFim` são obrigatórias e ambas inclusivas; um feriado de um dia só repete a mesma data nas duas pontas. `dataFim` anterior a `dataInicio` retorna `400`
+- `dataInicio` é obrigatória; `dataFim` também, exceto no bloqueio recorrente (#274). As duas pontas são inclusivas; um feriado de um dia só repete a mesma data nas duas pontas. `dataFim` anterior a `dataInicio` retorna `400`
 - `horaInicio`/`horaFim` são opcionais e **só valem juntas**: as duas ausentes bloqueiam o dia inteiro (`diaInteiro = true` na resposta), as duas presentes bloqueiam a faixa em cada dia do período. Informar apenas uma retorna `400`, assim como `horaFim` não posterior a `horaInicio`
 - Com o horário da aula (#106), a faixa do bloqueio passa a poder ser cruzada com a agenda: o calendário compara `horaInicio`/`horaFim` com o `horario` das aulas do dia. O cruzamento continua sendo do cliente — o backend não recusa nem marca a aula, coerente com o bloqueio ser informativo
-- `motivo` é obrigatório, não pode ser vazio ou só espaços e tem no máximo 200 caracteres; espaços nas pontas são aparados antes de persistir
+- `motivo` é obrigatório no bloqueio do estúdio (não pode ser vazio ou só espaços) e opcional no de profissional (em branco vira nulo); no máximo 200 caracteres, com espaços nas pontas aparados antes de persistir
 - Sobreposição é permitida: "feriado" e "manutenção" no mesmo dia são dois registros legítimos, não um erro
-- `GET /bloqueios?inicio=&fim=` retorna os bloqueios que **intersectam** o período (`dataInicio <= fim AND dataFim >= inicio`), inclusive os que começam antes ou terminam depois dele — férias de 20/12 a 05/01 precisam aparecer na consulta de janeiro. Ordenado por `dataInicio` e `id`, reusando o `PeriodoGuard` de aulas e sessões (período obrigatório e fechado), porém com teto de **366 dias** em vez dos 92 da agenda: o cadastro de feriados é conferido para o ano inteiro de uma vez e rende poucos registros por ano, não milhares por trimestre
+- `GET /bloqueios?inicio=&fim=` retorna os bloqueios que **intersectam** o período (`dataInicio <= fim AND (dataFim IS NULL OR dataFim >= inicio)`), inclusive os que começam antes ou terminam depois dele — férias de 20/12 a 05/01 precisam aparecer na consulta de janeiro. Ordenado por `dataInicio` e `id`, reusando o `PeriodoGuard` de aulas e sessões (período obrigatório e fechado), porém com teto de **366 dias** em vez dos 92 da agenda: o cadastro de feriados é conferido para o ano inteiro de uma vez e rende poucos registros por ano, não milhares por trimestre
 - `PUT /bloqueios/{id}` é substituição completa: omitir `horaInicio`/`horaFim` remove a faixa e devolve o bloqueio para dia inteiro
 - `DELETE /bloqueios/{id}` é exclusão física. Antes de apagar, desfaz a marcação das aulas de feriado que o bloqueio marcou (#244)
-- Autorização: escrita (`POST`, `PUT`, `DELETE`) exige `ADMIN`; a leitura é liberada a toda a equipe (`PROFISSIONAL`, `RECEPCAO`, `FINANCEIRO`) porque é ela que alimenta o aviso nas telas de agenda e sessão usadas pela recepção
+- `GET /bloqueios/ocorrencias?inicio=&fim=[&profissionalId=]` (#274) devolve **um item por dia efetivamente bloqueado**: o avulso de vários dias vira um item por dia e o recorrente, um item por dia da semana listado dentro da vigência, ordenados por data e hora. Com `profissionalId`, vêm os bloqueios do estúdio e os desse profissional — tudo o que tira um horário da agenda dele. É a consulta da agenda, para que o frontend não reimplemente a recorrência; o `GET /bloqueios` continua devolvendo o cadastro (o recorrente uma vez só)
+- O bloqueio de profissional também é **informativo**: não recusa gerar, atribuir nem remarcar aula no horário. Quem avisa é a agenda, e a decisão continua humana, pelo mesmo motivo do bloqueio do estúdio. Na grade de ocupação, porém, o horário bloqueado do profissional **não oferece vaga** (ver *Ocupação da grade*)
+- Autorização: a leitura é liberada a toda a equipe (`PROFISSIONAL`, `RECEPCAO`, `FINANCEIRO`) porque é ela que alimenta o aviso nas telas de agenda e sessão. A escrita (`POST`, `PUT`, `DELETE`) é dos papéis da agenda (#274): o `ADMIN` altera qualquer bloqueio; a `RECEPCAO`, os de qualquer profissional, nunca o do estúdio; o `PROFISSIONAL`, só os da própria agenda (o profissional vinculado ao usuário, #255). No `PUT` a regra vale para o bloqueio antes e depois da edição — mover um bloqueio do estúdio ou de outro fisio também é alterá-lo. Violação retorna `403`
 
 ## Lista de Espera
 
@@ -777,6 +787,9 @@ próprias aulas porque `User` e `Profissional` não têm vínculo.
   cadastradas está disponível em qualquer horário. Com faixas, a célula está dentro quando alguma faixa do mesmo dia da
   semana contém o horário de início da aula (`horaInicio <= horario < horaFim`). Fora dela, a célula mostra a
   ocupação, mas oferece `0` vaga e não soma capacidade nos totais.
+- **Agenda do profissional bloqueada** (#274): a célula cujo horário cai num bloqueio do próprio profissional (avulso ou
+  recorrente, dia inteiro ou faixa `horaInicio <= horario < horaFim`) vem com `bloqueada: true`, oferece `0` vaga e não
+  soma capacidade, como a que está fora da disponibilidade. Os bloqueios do estúdio não entram nessa conta.
 - **Lista de espera:** conta as entradas ativas de pacientes ativos (as mesmas de `GET /lista-espera`) do mesmo dia
   da semana cuja faixa contém o horário da célula (`horaInicio <= horario < horaFim`). Célula sem horário conta `0`.
 - **Lotado:** ocupação maior ou igual à capacidade.

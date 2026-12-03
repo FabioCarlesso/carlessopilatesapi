@@ -82,7 +82,8 @@ da tabela abaixo. Rota que o
 | `/aulas/{id}/atendimento` (#246: agenda e prontuário juntos) | ✓ | | |
 | `/pacientes/{id}/pontos-dor` (#249: histórico de prontuário debaixo de `/pacientes`) | ✓ | | |
 | `/pacientes/{id}/prontuario/pdf` (#250) | ✓ | | |
-| `GET /bloqueios` | ✓ | ✓ | ✓ |
+| `GET /bloqueios` (e `/ocorrencias`) | ✓ | ✓ | ✓ |
+| Escrita em `/bloqueios` de **profissional** (#274; o `PROFISSIONAL` só na própria agenda) | ✓ | ✓ | |
 | `/planos`, `/pagamentos` (exceto as rotas só de `ADMIN`) | | ✓ | ✓ |
 | `/api/relatorios/pacientes` (JSON, PDF e XLSX) | | ✓ | |
 | `/api/relatorios/frequencia` (JSON e XLSX) | | ✓ | |
@@ -94,8 +95,8 @@ da tabela abaixo. Rota que o
 | `/dashboard/resumo` | ✓ | ✓ | ✓ |
 | `/users/me`, `/users/me/senha`, `/users/me/preferencias` | ✓ | ✓ | ✓ |
 
-Só de `ADMIN`: `/users/**` (exceto `/users/me*`), `/admin/**`, `/actuator/**` além de health/info, escrita em
-`/bloqueios`, `/profissionais` e `/disponibilidades` (inclusive `POST /profissionais/{id}/disponibilidades`), `GET /pagamentos`, `GET /pagamentos/xlsx`, `/pagamentos/{id}/cobrancas`, `/pagamentos/{id}/correcao`, `/pagamentos/{id}/correcoes`, `/api/relatorios/aulas-sem-evolucao`, `/dashboard/indicadores` e
+Só de `ADMIN`: `/users/**` (exceto `/users/me*`), `/admin/**`, `/actuator/**` além de health/info, escrita de
+bloqueio do estúdio em `/bloqueios`, escrita em `/profissionais` e `/disponibilidades` (inclusive `POST /profissionais/{id}/disponibilidades`), `GET /pagamentos`, `GET /pagamentos/xlsx`, `/pagamentos/{id}/cobrancas`, `/pagamentos/{id}/correcao`, `/pagamentos/{id}/correcoes`, `/api/relatorios/aulas-sem-evolucao`, `/dashboard/indicadores` e
 `/dashboard/aulas-por-profissional`. `PACIENTE` só acessa `/users/me*` até o portal do paciente existir.
 
 O cadastro de usuários é restrito a administradores (`POST /users`); não há registro público. Em desenvolvimento, use um dos [usuários de seed](banco-de-dados.md#usuários-de-seed-perfil-dev); em produção, o admin inicial criado a partir de `APP_INITIAL_ADMIN_*`.
@@ -498,11 +499,12 @@ profissional para um horário lotado retorna `409` com `type` `conflict` e a ocu
 
 | Método | Endpoint | Descrição |
 |---|---|---|
-| `POST` | `/bloqueios` | Cadastrar bloqueio (feriado, manutenção, evento) — exige `ADMIN` |
-| `GET` | `/bloqueios` | Listar bloqueios que intersectam o período (`inicio`, `fim`) |
+| `POST` | `/bloqueios` | Cadastrar bloqueio do estúdio (feriado, manutenção, evento) ou da agenda de um profissional (#274) |
+| `GET` | `/bloqueios` | Listar bloqueios que intersectam o período (`inicio`, `fim`, `profissionalId` opcional) |
+| `GET` | `/bloqueios/ocorrencias` | Um item por dia bloqueado no período, com a recorrência já expandida (#274) |
 | `GET` | `/bloqueios/{id}` | Buscar bloqueio por ID |
-| `PUT` | `/bloqueios/{id}` | Atualizar bloqueio (substituição completa) — exige `ADMIN` |
-| `DELETE` | `/bloqueios/{id}` | Excluir bloqueio permanentemente — exige `ADMIN` |
+| `PUT` | `/bloqueios/{id}` | Atualizar bloqueio (substituição completa; encerrar recorrência = informar `dataFim`) |
+| `DELETE` | `/bloqueios/{id}` | Excluir bloqueio permanentemente |
 
 O bloqueio **avisa, não impede**: não recusa a geração automática de aulas nem o agendamento de sessões. A exceção é
 o feriado (#244): `tipo` (`FERIADO` ou `OUTRO`, ausente = `OUTRO`) vai no corpo e na resposta, e um `FERIADO` sem
@@ -513,16 +515,26 @@ nada ali — a decisão continua com quem opera, porque exceções (a turma que 
 - `horaInicio`/`horaFim` ausentes bloqueiam o dia inteiro e a resposta traz `diaInteiro: true`; presentes, bloqueiam
   a faixa em cada dia do período. Mandar só uma das duas retorna `400`, assim como `horaFim` não posterior a
   `horaInicio` — nesses casos o corpo é um `bad-request`, sem `campos`, por serem regras entre campos.
-- `motivo` ausente, em branco ou acima de 200 caracteres, e `dataInicio`/`dataFim` ausentes, retornam `400` com
-  `campos` apontando o campo culpado.
+- `profissionalId` (#274) restringe o bloqueio à agenda desse profissional (`404` se não existir); ausente, o bloqueio é
+  do estúdio. `diasSemana` (nomes de `DayOfWeek`, ex.: `["TUESDAY","THURSDAY"]`) torna o bloqueio semanal; só então
+  `dataFim` pode faltar (sem fim). A resposta traz `profissionalId`, `profissionalNome`, `diasSemana` (de segunda a
+  domingo) e `recorrente`.
+- `motivo` acima de 200 caracteres e `dataInicio` ausente retornam `400` com `campos`. Regras entre campos retornam
+  `400` sem `campos`: `motivo` ausente ou em branco no bloqueio do estúdio (no de profissional é opcional), `dataFim`
+  ausente no bloqueio avulso, e `FERIADO` com `profissionalId` ou `diasSemana`.
 - `dataFim` anterior a `dataInicio` retorna `400`; iguais é válido (feriado de um dia).
 - `GET /bloqueios` exige período obrigatório e fechado, como `GET /aulas`, mas com teto de **366 dias** em vez dos 92
   da agenda: feriados são conferidos para o ano inteiro de uma vez, e o volume que justifica o teto curto da agenda
   não existe aqui. Retorna também os bloqueios que começam antes de `inicio` ou terminam depois de `fim` — férias
   coletivas de 20/12 a 05/01 aparecem na consulta de janeiro. Período sem bloqueios retorna `200` com lista vazia.
 - `PUT` substitui o registro inteiro: omitir a faixa de horário devolve o bloqueio para dia inteiro.
-- Escrita exige `ADMIN` (`403` caso contrário); a leitura é liberada a toda a equipe, para que as telas de agenda e
-  de sessão da recepção consigam exibir o aviso.
+- `GET /bloqueios/ocorrencias?inicio=&fim=[&profissionalId=]` (#274): um item por dia bloqueado (`bloqueioId`,
+  `data`, `horaInicio`, `horaFim`, `diaInteiro`, `profissionalId`, `profissionalNome`, `motivo`, `tipo`,
+  `recorrente`), ordenado por data e hora. Com `profissionalId`, inclui os bloqueios do estúdio. Mesmo limite de
+  período de `GET /bloqueios`.
+- A leitura é liberada a toda a equipe, para que as telas de agenda e de sessão exibam o aviso. Escrita (#274): bloqueio
+  do estúdio só `ADMIN`; bloqueio de profissional, `ADMIN`, `RECEPCAO` ou o próprio `PROFISSIONAL` (só a agenda
+  dele). No `PUT`, a regra vale para o bloqueio antes e depois da edição. `403` caso contrário.
 
 ## Sessões de Pilates/Fisioterapia
 

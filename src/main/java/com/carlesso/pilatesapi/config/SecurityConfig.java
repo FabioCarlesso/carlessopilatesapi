@@ -87,10 +87,11 @@ public class SecurityConfig {
                         .hasRole("ADMIN")
                         .requestMatchers("/admin/**")
                         .hasRole("ADMIN")
-                        // Cadastro de bloqueios é tela de ADMIN, mas a consulta precisa ficar
-                        // aberta à equipe: é ela que alimenta o aviso de feriado nas telas de
-                        // agenda e de sessão — a ordem importa, o matcher de leitura precisa vir
-                        // antes do geral.
+                        // A consulta de bloqueios fica aberta à equipe: é ela que alimenta o aviso de
+                        // feriado nas telas de agenda e de sessão — a ordem importa, o matcher de
+                        // leitura precisa vir antes do geral. A escrita é dos papéis da agenda (#274):
+                        // o bloqueio do estúdio continua só do ADMIN e o profissional só mexe na
+                        // própria agenda, regras de dono que ficam no BloqueioAgendaService.
                         // HEAD entra junto: o Spring MVC o resolve pelo handler de GET, mas a
                         // autorização não faz essa equivalência, e sem citá-lo aqui um HEAD do
                         // mesmo usuário que acabou de fazer GET cairia na regra de ADMIN e daria 403.
@@ -99,7 +100,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.HEAD, "/bloqueios", "/bloqueios/**")
                         .hasAnyRole(EQUIPE)
                         .requestMatchers("/bloqueios", "/bloqueios/**")
-                        .hasRole("ADMIN")
+                        .hasAnyRole(AGENDA)
                         // Listagem global de pagamentos e contatos de cobrança são da gestão de inadimplência,
                         // tela de ADMIN (#196, #197), assim como a exportação dela em XLSX (#232). Só GET/HEAD em
                         // /pagamentos exato e em /pagamentos/xlsx: o POST de criação e as demais rotas de

@@ -1,5 +1,6 @@
 package com.carlesso.pilatesapi.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -12,6 +13,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.carlesso.pilatesapi.dto.BloqueioAgendaOcorrenciaDTO;
+import com.carlesso.pilatesapi.dto.BloqueioAgendaRequestDTO;
 import com.carlesso.pilatesapi.dto.BloqueioAgendaResponseDTO;
 import com.carlesso.pilatesapi.entity.enums.TipoBloqueio;
 import com.carlesso.pilatesapi.exception.ResourceNotFoundException;
@@ -54,7 +57,7 @@ class BloqueioAgendaControllerTest {
 
     @Test
     void criar_deveRetornar201ComLocation() throws Exception {
-        when(service.criar(any())).thenReturn(bloqueio());
+        when(service.criar(any(), any())).thenReturn(bloqueio());
 
         mockMvc.perform(post("/bloqueios")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -68,7 +71,10 @@ class BloqueioAgendaControllerTest {
     }
 
     @Test
-    void criar_semMotivo_deveRetornar400ComCampo() throws Exception {
+    void criar_semMotivoNoEstudio_deveRetornar400ComMensagemDoServico() throws Exception {
+        // Desde a #274 o motivo é opcional no bloqueio de profissional: a regra cruza campos e fica no service.
+        when(service.criar(any(), any()))
+                .thenThrow(new IllegalArgumentException("motivo é obrigatório no bloqueio do estúdio"));
         var corpo = corpo();
         corpo.remove("motivo");
 
@@ -76,20 +82,92 @@ class BloqueioAgendaControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(corpo)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("Dados inválidos"))
-                .andExpect(jsonPath("$.campos[?(@.campo == 'motivo')].mensagem").value("motivo é obrigatório"));
+                .andExpect(jsonPath("$.detail").value("motivo é obrigatório no bloqueio do estúdio"));
     }
 
     @Test
-    void criar_motivoEmBranco_deveRetornar400ComCampo() throws Exception {
-        var corpo = corpo();
-        corpo.put("motivo", "   ");
+    void criar_bloqueioRecorrenteDeProfissional_repassaOsCamposNovosAoServico() throws Exception {
+        when(service.criar(any(), any())).thenReturn(bloqueio());
+        var corpo = new HashMap<String, Object>();
+        corpo.put("dataInicio", "2026-12-01");
+        corpo.put("horaInicio", "18:00");
+        corpo.put("horaFim", "19:00");
+        corpo.put("profissionalId", 3);
+        corpo.put("diasSemana", List.of("TUESDAY"));
 
         mockMvc.perform(post("/bloqueios")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(corpo)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.campos[?(@.campo == 'motivo')].mensagem").value("motivo é obrigatório"));
+                .andExpect(status().isCreated());
+
+        var captor = org.mockito.ArgumentCaptor.forClass(BloqueioAgendaRequestDTO.class);
+        org.mockito.Mockito.verify(service).criar(captor.capture(), any());
+        assertThat(captor.getValue().profissionalId()).isEqualTo(3L);
+        assertThat(captor.getValue().diasSemana()).containsExactly(java.time.DayOfWeek.TUESDAY);
+        assertThat(captor.getValue().dataFim()).isNull();
+        assertThat(captor.getValue().motivo()).isNull();
+    }
+
+    @Test
+    void criar_semPermissao_deveRetornar403() throws Exception {
+        when(service.criar(any(), any()))
+                .thenThrow(new org.springframework.security.access.AccessDeniedException("outro profissional"));
+
+        mockMvc.perform(post("/bloqueios")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(corpo())))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void listarOcorrencias_deveRetornarUmItemPorDia() throws Exception {
+        when(service.listarOcorrencias(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 14), 3L))
+                .thenReturn(List.of(
+                        new BloqueioAgendaOcorrenciaDTO(
+                                7L,
+                                LocalDate.of(2026, 12, 1),
+                                LocalTime.of(18, 0),
+                                LocalTime.of(19, 0),
+                                false,
+                                3L,
+                                "Camila",
+                                null,
+                                TipoBloqueio.OUTRO,
+                                true),
+                        new BloqueioAgendaOcorrenciaDTO(
+                                7L,
+                                LocalDate.of(2026, 12, 8),
+                                LocalTime.of(18, 0),
+                                LocalTime.of(19, 0),
+                                false,
+                                3L,
+                                "Camila",
+                                null,
+                                TipoBloqueio.OUTRO,
+                                true)));
+
+        mockMvc.perform(get("/bloqueios/ocorrencias")
+                        .param("inicio", "2026-12-01")
+                        .param("fim", "2026-12-14")
+                        .param("profissionalId", "3"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[1].data").value("2026-12-08"))
+                .andExpect(jsonPath("$[1].profissionalNome").value("Camila"))
+                .andExpect(jsonPath("$[1].recorrente").value(true));
+    }
+
+    @Test
+    void listarPorPeriodo_comProfissional_repassaOFiltro() throws Exception {
+        when(service.listarPorPeriodo(LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30), 3L))
+                .thenReturn(List.of());
+
+        mockMvc.perform(get("/bloqueios")
+                        .param("inicio", "2026-09-01")
+                        .param("fim", "2026-09-30")
+                        .param("profissionalId", "3"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
     }
 
     @Test
@@ -107,7 +185,7 @@ class BloqueioAgendaControllerTest {
 
     @Test
     void criar_periodoInvertido_deveRetornar400ComMensagemDoServico() throws Exception {
-        when(service.criar(any()))
+        when(service.criar(any(), any()))
                 .thenThrow(new IllegalArgumentException("dataFim não pode ser anterior a dataInicio"));
 
         mockMvc.perform(post("/bloqueios")
@@ -119,7 +197,7 @@ class BloqueioAgendaControllerTest {
 
     @Test
     void listarPorPeriodo_deveRetornarLista() throws Exception {
-        when(service.listarPorPeriodo(LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30)))
+        when(service.listarPorPeriodo(LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30), null))
                 .thenReturn(List.of(bloqueio()));
 
         mockMvc.perform(get("/bloqueios").param("inicio", "2026-09-01").param("fim", "2026-09-30"))
@@ -135,7 +213,7 @@ class BloqueioAgendaControllerTest {
 
     @Test
     void listarPorPeriodo_periodoInvertido_deveRetornar400() throws Exception {
-        when(service.listarPorPeriodo(any(), any()))
+        when(service.listarPorPeriodo(any(), any(), any()))
                 .thenThrow(new IllegalArgumentException("Período inicial não pode ser maior que o período final"));
 
         mockMvc.perform(get("/bloqueios").param("inicio", "2026-09-30").param("fim", "2026-09-01"))
@@ -154,7 +232,7 @@ class BloqueioAgendaControllerTest {
 
     @Test
     void atualizar_deveRetornar200() throws Exception {
-        when(service.atualizar(eq(5L), any())).thenReturn(bloqueio());
+        when(service.atualizar(eq(5L), any(), any())).thenReturn(bloqueio());
 
         mockMvc.perform(put("/bloqueios/5")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -165,7 +243,7 @@ class BloqueioAgendaControllerTest {
 
     @Test
     void atualizar_inexistente_deveRetornar404() throws Exception {
-        when(service.atualizar(eq(9L), any()))
+        when(service.atualizar(eq(9L), any(), any()))
                 .thenThrow(new ResourceNotFoundException("Bloqueio de agenda não encontrado: 9"));
 
         mockMvc.perform(put("/bloqueios/9")
@@ -183,14 +261,14 @@ class BloqueioAgendaControllerTest {
     void excluir_inexistente_deveRetornar404() throws Exception {
         doThrow(new ResourceNotFoundException("Bloqueio de agenda não encontrado: 9"))
                 .when(service)
-                .excluir(9L);
+                .excluir(eq(9L), any());
 
         mockMvc.perform(delete("/bloqueios/9")).andExpect(status().isNotFound());
     }
 
     @Test
     void criar_comFaixaDeHorario_deveExporAsHorasNaResposta() throws Exception {
-        when(service.criar(any()))
+        when(service.criar(any(), any()))
                 .thenReturn(new BloqueioAgendaResponseDTO(
                         6L,
                         LocalDate.of(2026, 9, 7),
@@ -200,6 +278,10 @@ class BloqueioAgendaControllerTest {
                         false,
                         "Manutenção dos aparelhos",
                         TipoBloqueio.OUTRO,
+                        null,
+                        null,
+                        List.of(),
+                        false,
                         LocalDateTime.of(2026, 8, 10, 10, 0),
                         null));
         var corpo = corpo();
@@ -234,6 +316,10 @@ class BloqueioAgendaControllerTest {
                 true,
                 "Feriado da Independência",
                 TipoBloqueio.FERIADO,
+                null,
+                null,
+                List.of(),
+                false,
                 LocalDateTime.of(2026, 8, 10, 10, 0),
                 null);
     }

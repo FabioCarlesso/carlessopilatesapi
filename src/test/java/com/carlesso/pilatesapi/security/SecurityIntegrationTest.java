@@ -87,6 +87,8 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
 
     private Profissional profissionalDisponibilidade;
 
+    private Profissional outroProfissional;
+
     @BeforeEach
     void setUp() throws Exception {
         userRepository.deleteAll();
@@ -100,7 +102,14 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
     // testes do container compartilhado e travariam qualquer limpeza de profissionais.
     @AfterEach
     void limparDisponibilidade() {
+        // Bloqueios de profissional (#274) e usuários vinculados têm FK para o profissional: saem antes dele.
+        bloqueioAgendaRepository.deleteAll();
+        if (outroProfissional != null) {
+            profissionalRepository.deleteById(outroProfissional.getId());
+            outroProfissional = null;
+        }
         if (profissionalDisponibilidade != null) {
+            userRepository.deleteAll();
             disponibilidadeRepository.deleteAll(
                     disponibilidadeRepository.findByProfissionalId(profissionalDisponibilidade.getId()));
             profissionalRepository.deleteById(profissionalDisponibilidade.getId());
@@ -852,11 +861,92 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
     }
 
     @Test
-    void bloqueios_delete_comUsuarioSemRoleAdmin_deveRetornar403() throws Exception {
-        User user = criarUsuario("bloqueio-delete@email.com", Role.RECEPCAO);
+    void bloqueios_delete_comUsuarioForaDaAgenda_deveRetornar403() throws Exception {
+        // Desde a #274 a escrita é dos papéis da agenda; o FINANCEIRO continua barrado pela URL.
+        User user = criarUsuario("bloqueio-delete@email.com", Role.FINANCEIRO);
 
         mvc.perform(delete("/bloqueios/1").header(HttpHeaders.AUTHORIZATION, bearer(user)))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void bloqueios_profissional_bloqueiaAPropriaAgendaSemMotivo_masNaoADeOutro() throws Exception {
+        Profissional camila = criarProfissionalDisponibilidade();
+        Profissional claudia = criarOutroProfissional();
+        User fisio = criarUsuario("bloqueio-fisio@email.com", Role.PROFISSIONAL);
+        fisio.setProfissional(camila);
+        fisio = userRepository.save(fisio);
+        String corpo =
+                """
+                {"dataInicio": "2026-12-01", "horaInicio": "18:00", "horaFim": "19:00",
+                 "profissionalId": %d, "diasSemana": ["TUESDAY"]}
+                """;
+
+        mvc.perform(post("/bloqueios")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(fisio))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo.formatted(camila.getId())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.motivo").doesNotExist())
+                .andExpect(jsonPath("$.recorrente").value(true))
+                .andExpect(jsonPath("$.dataFim").doesNotExist());
+
+        mvc.perform(post("/bloqueios")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(fisio))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo.formatted(claudia.getId())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value("Acesso negado"));
+
+        mvc.perform(
+                        post("/bloqueios")
+                                .header(HttpHeaders.AUTHORIZATION, bearer(fisio))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                {"dataInicio": "2026-09-07", "dataFim": "2026-09-07", "motivo": "Feriado"}
+                                """))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(get("/bloqueios/ocorrencias")
+                        .param("inicio", "2026-12-01")
+                        .param("fim", "2026-12-14")
+                        .param("profissionalId", camila.getId().toString())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(fisio)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].data").value("2026-12-01"))
+                .andExpect(jsonPath("$[1].data").value("2026-12-08"));
+    }
+
+    @Test
+    void bloqueios_recepcao_bloqueiaAgendaDeProfissional() throws Exception {
+        Profissional claudia = criarProfissionalDisponibilidade();
+        User recepcao = criarUsuario("bloqueio-recepcao@email.com", Role.RECEPCAO);
+
+        mvc.perform(post("/bloqueios")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(recepcao))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                                """
+                                {"dataInicio": "2026-12-04", "dataFim": "2026-12-04", "profissionalId": %d}
+                                """
+                                        .formatted(claudia.getId())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.profissionalNome").value("Paula Disponibilidade"))
+                .andExpect(jsonPath("$.diaInteiro").value(true));
+    }
+
+    private Profissional criarOutroProfissional() {
+        Profissional profissional = new Profissional();
+        profissional.setNome("Claudia Outra");
+        profissional.setEmail("outro-seguranca@email.com");
+        profissional.setCpf("90000000580");
+        profissional.setTipoContrato(TipoContrato.PJ);
+        profissional.setPercentualPagamentoAula(new BigDecimal("45.00"));
+        profissional.setDataInicio(LocalDate.of(2026, 1, 1));
+        outroProfissional = profissionalRepository.save(profissional);
+        return outroProfissional;
     }
 
     @Test
