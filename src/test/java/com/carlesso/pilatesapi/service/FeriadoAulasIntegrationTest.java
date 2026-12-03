@@ -182,6 +182,8 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
         Pagamento pagamento = pagamento(ana);
         pagamento.getPlano().setFrequenciaSemanal(FrequenciaSemanal.UMA_VEZ);
         pagamento.getPlano().setDiasSemana(List.of(DayOfWeek.MONDAY));
+        // A cobrança guarda o próprio pacote (#262): o do plano trocado para 1x/semana.
+        pagamento.setAulasPacote(4);
         pagamento.setPeriodoInicio(LocalDate.of(2026, 11, 2));
         Long bloqueio = bloqueioService.criar(feriado(FERIADO, FERIADO)).id();
         limpar();

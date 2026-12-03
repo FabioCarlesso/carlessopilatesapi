@@ -1072,6 +1072,65 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
     }
 
     @Test
+    void aulasConverterReserva_comFinanceiroERecepcao_passaPelaAutorizacao() throws Exception {
+        // #263: a conversão gera cobrança, então é da área de cobrança — inclusive do FINANCEIRO, que não tem a agenda.
+        for (Role papel : List.of(Role.FINANCEIRO, Role.RECEPCAO)) {
+            User user = criarUsuario("converter-reserva-" + papel.name().toLowerCase() + "@email.com", papel);
+            mvc.perform(patch("/aulas/999999/converter-reserva").header(HttpHeaders.AUTHORIZATION, bearer(user)))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    void aulasConverterReserva_comProfissional_deveRetornar403() throws Exception {
+        User user = criarUsuario("converter-reserva-profissional@email.com", Role.PROFISSIONAL);
+
+        mvc.perform(patch("/aulas/999999/converter-reserva").header(HttpHeaders.AUTHORIZATION, bearer(user)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void pagamentosAjustarPacote_comRecepcao_passaPelaAutorizacao() throws Exception {
+        User user = criarUsuario("pagamentos-pacote-recepcao@email.com", Role.RECEPCAO);
+
+        // #262: o ajuste do pacote é da área de cobrança; liberado, o ID inexistente responde 404, e não 403.
+        mvc.perform(patch("/pagamentos/999999/pacote")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(user))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"aulasPacote\":5}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void pagamentosAjustarPacote_comProfissional_deveRetornar403() throws Exception {
+        User user = criarUsuario("pagamentos-pacote-profissional@email.com", Role.PROFISSIONAL);
+
+        mvc.perform(patch("/pagamentos/999999/pacote")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(user))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"aulasPacote\":5}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void pagamentosExcluir_comRecepcaoEFinanceiro_passaPelaAutorizacao() throws Exception {
+        // #272: a exclusão de cobrança em aberto é da área de cobrança; liberado, o ID inexistente responde 404.
+        for (Role role : new Role[] {Role.RECEPCAO, Role.FINANCEIRO, Role.ADMIN}) {
+            User user = criarUsuario("pagamentos-excluir-" + role.name().toLowerCase() + "@email.com", role);
+            mvc.perform(delete("/pagamentos/999999").header(HttpHeaders.AUTHORIZATION, bearer(user)))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    void pagamentosExcluir_comProfissional_deveRetornar403() throws Exception {
+        User user = criarUsuario("pagamentos-excluir-profissional@email.com", Role.PROFISSIONAL);
+
+        mvc.perform(delete("/pagamentos/999999").header(HttpHeaders.AUTHORIZATION, bearer(user)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void pagamentosCriar_comUsuarioSemRoleAdmin_naoDeveCairNaRegraDeAdmin() throws Exception {
         User user = criarUsuario("pagamentos-post@email.com", Role.RECEPCAO);
 
@@ -1100,6 +1159,34 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
                                 """))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail").value("Acesso negado"));
+    }
+
+    @ParameterizedTest(name = "{0} -> 403")
+    @CsvSource({"RECEPCAO", "FINANCEIRO", "PROFISSIONAL"})
+    void correcaoDePagamento_semRoleAdmin_deveRetornar403(Role papel) throws Exception {
+        User user = criarUsuario("correcao-" + papel.name().toLowerCase() + "@email.com", papel);
+
+        // #267: corrigir pagamento pago é só do ADMIN, mesmo para quem acessa o restante de /pagamentos/**.
+        mvc.perform(patch("/pagamentos/999999/correcao")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(user))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"valor\": 800.00, \"motivo\": \"Correção\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/pagamentos/999999/correcoes").header(HttpHeaders.AUTHORIZATION, bearer(user)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void correcaoDePagamento_comAdmin_pagamentoInexistente_deveRetornar404() throws Exception {
+        User admin = criarUsuario("correcao-admin@email.com", Role.ADMIN);
+
+        mvc.perform(patch("/pagamentos/999999/correcao")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"valor\": 800.00, \"motivo\": \"Correção\"}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/pagamentos/999999/correcoes").header(HttpHeaders.AUTHORIZATION, bearer(admin)))
+                .andExpect(status().isNotFound());
     }
 
     @Test

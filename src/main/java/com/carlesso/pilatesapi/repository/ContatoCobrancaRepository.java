@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -18,6 +19,11 @@ public interface ContatoCobrancaRepository extends JpaRepository<ContatoCobranca
     List<ContatoCobranca> findByPagamentoIdOrderByDataContatoDescRegistradoEmDescIdDesc(Long pagamentoId);
 
     Optional<ContatoCobranca> findByIdAndPagamentoId(Long id, Long pagamentoId);
+
+    /** Apaga os contatos do pagamento, antes da exclusão dele (#272): a FK não tem {@code ON DELETE CASCADE}. */
+    @Modifying(flushAutomatically = true)
+    @Query("delete from ContatoCobranca c where c.pagamento.id = :pagamentoId")
+    int deleteByPagamentoId(@Param("pagamentoId") Long pagamentoId);
 
     /**
      * Quantidade de contatos e data do último, por pagamento, numa consulta só: a exportação de cobranças (#232) lê

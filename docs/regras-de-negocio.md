@@ -36,7 +36,7 @@ design; o comportamento por endpoint está em [`api.md`](api.md).
 - Usuário autenticado pode trocar a própria senha via `PUT /users/me/senha`: precisa informar `senhaAtual`, `novaSenha` (mínimo 8 caracteres) e `confirmacaoNovaSenha`; senha atual incorreta, confirmação divergente ou reuso da senha atual retornam `422 Unprocessable Entity`; a nova senha é armazenada com `BCryptPasswordEncoder` e access e refresh tokens emitidos antes da troca passam a retornar `401 Unauthorized`
 - CORS permite o frontend Angular configurado em `CORS_ALLOWED_ORIGINS` (padrão `http://localhost:4200`), sem `Access-Control-Allow-Credentials`: os tokens viajam no corpo e no header `Authorization`, nunca em cookie
 - Token ausente, inválido ou expirado em rota protegida retorna `401`; usuário sem `ADMIN` em `/admin/**` retorna `403`
-- A listagem global `GET /pagamentos` (e o `HEAD` equivalente), a exportação dela em `GET /pagamentos/xlsx` e as rotas `/pagamentos/{id}/cobrancas/**` são restritas a `ADMIN` (`403` para os demais): são da gestão de inadimplência. O `POST /pagamentos` e as demais rotas de `/pagamentos/**` seguem a área de cobrança (`ADMIN`, `RECEPCAO`, `FINANCEIRO`)
+- A listagem global `GET /pagamentos` (e o `HEAD` equivalente), a exportação dela em `GET /pagamentos/xlsx` e as rotas `/pagamentos/{id}/cobrancas/**`, `/pagamentos/{id}/correcao` e `/pagamentos/{id}/correcoes` são restritas a `ADMIN` (`403` para os demais): são da gestão de inadimplência. O `POST /pagamentos` e as demais rotas de `/pagamentos/**` seguem a área de cobrança (`ADMIN`, `RECEPCAO`, `FINANCEIRO`)
 - `GET /dashboard/indicadores` e `GET /dashboard/aulas-por-profissional` são restritos a `ADMIN` (`403` para os demais): são gestão do negócio. `GET /dashboard/resumo` é da equipe toda, mas a `receitaMesAtual` só vem preenchida para `ADMIN` e `FINANCEIRO` (`null` para os demais): valor faturado é informação financeira
 
 ### Vínculo com o profissional
@@ -125,6 +125,9 @@ O usuário com o papel `PROFISSIONAL` pode ser vinculado ao cadastro de profissi
 - Tipos e duração: `MENSAL` (1 mês), `TRIMESTRAL` (3 meses), `ANUAL` (12 meses)
 - A quantidade de dias da semana selecionados deve corresponder exatamente à frequência contratada (1x, 2x ou 3x)
 - Ao criar um novo plano, o plano ativo anterior é automaticamente inativado
+- **Trocar de plano não mexe nos pagamentos já lançados.** O período já cobrado no plano antigo continua dele, e a
+  primeira cobrança do plano novo só começa depois desse período (#266, ver [Scheduler](#scheduler-processos-automáticos)).
+  Para corrigir o valor de um pagamento, a troca de plano não serve
 
 ## Frequência de Aulas
 
@@ -138,16 +141,85 @@ O plano é mensal, mas com **limite de aulas** (#243): cada pagamento cobre um p
 aulas (MENSAL ×1, TRIMESTRAL ×3, ANUAL ×12). Consumido o pacote, começa o pagamento seguinte (a renovação). Um mês
 com cinco segundas não gera a quinta aula num plano 1x/semana: ela é a primeira do pacote seguinte.
 
+### Cobrança proporcional
+
+Há meses em que o paciente faz menos sessões que o pacote — faz 8 e vai viajar, fazendo 5 (#262). A quantidade fica
+**na cobrança**, não no plano: o plano continua com o pacote e o valor de sempre, e a renovação seguinte volta ao
+pacote cheio sozinha. Trocar de plano por um mês inativaria o anterior e faria as renovações repetirem o pacote
+reduzido.
+
+- Cada pagamento guarda o próprio pacote (`aulasPacote`), de 1 até o pacote do plano. Ausente na criação, vale o do
+  plano; a renovação do scheduler (desligada desde a #271) sempre grava o do plano
+- As aulas são as **primeiras** `aulasPacote` datas a partir de `periodoInicio`, e o `periodoFim` é a última delas:
+  com 5 sessões, o período termina na quinta aula e a renovação começa no dia seguinte. Se a viagem cai no meio do
+  período, a recepção remarca as aulas
+- Valor sugerido = `valor do plano × aulasPacote ÷ pacote do plano`, em 2 casas, meio para cima (multiplicar antes de
+  dividir, para não somar o arredondamento do valor por aula). É só sugestão: a recepção pode informar outro valor, e
+  com pacote reduzido o mínimo igual ao valor do plano não vale
+- A cobrança que o scheduler já gerou é ajustada por `PATCH /pagamentos/{id}/pacote`, enquanto não estiver paga
+  (depois de paga, as aulas já existem) e só se for a cobrança mais recente do plano. O ajuste trava o pagamento
+  (`findByIdForUpdate`), e a confirmação passa a usar o mesmo lock: sem ele, o UPDATE da confirmação sobrescreveria um ajuste feito ao mesmo tempo e as aulas sairiam do pacote antigo
+- O repasse não muda: ele já divide o valor do pagamento pelas aulas dele, então R$ 250 ÷ 5 rende o mesmo por aula
+  que R$ 400 ÷ 8
+
+### Reserva de horário
+
+O paciente que vai ficar ausente (viagem) paga um percentual do valor da sessão pelas aulas do período de ausência, e
+os horários dele ficam guardados (#263). A reserva combina com a cobrança proporcional na mesma cobrança: X aulas
+normais e Y reservadas.
+
+- **Na cobrança:** `reservaInicio`/`reservaFim` (inclusivos, os dois juntos) no `POST /pagamentos` ou no
+  `PATCH /pagamentos/{id}/pacote`. As datas do pacote dentro do período viram **aulas reservadas**; o período precisa
+  conter ao menos uma (`422`). Uma ponta só ou o fim antes do início é `400`. O `PATCH` substitui tudo: sem as datas, a
+  cobrança fica sem reserva
+- **Percentual:** `app.cobranca.percentual-reserva` (env `APP_COBRANCA_PERCENTUAL_RESERVA`, padrão `70`). A cobrança
+  guarda o percentual com que foi criada (`percentualReserva`), para que mudar a configuração não altere cobranças e
+  conversões antigas
+- **Valor sugerido:** `valor do plano × (normais × 100 + reservadas × percentual) ÷ (pacote do plano × 100)`, em 2
+  casas, meio para cima — R$ 400 com 8 aulas, 5 normais e 3 reservadas: 5 × R$ 50 + 3 × R$ 35 = **R$ 355,00**; ausência
+  no pacote inteiro: R$ 280,00. É sugestão: com reserva, o mínimo igual ao valor do plano não vale
+- **Aula reservada:** nasce na confirmação, com o horário e o fisioterapeuta padrão do plano, `realizada = true` e
+  `reservada = true` — o modelo da aula de feriado (#244), com uma diferença: **ela ocupa a vaga**. Conta na capacidade
+  do horário (`countConcorrentesDoProfissional` conta toda aula com profissional e horário, realizada ou não) e aparece
+  na grade de ocupação. Por isso, na geração e na troca de profissional ela passa pela checagem de vaga, como a aula
+  normal; com o padrão lotado, nasce sem profissional
+- **Efeitos:** consome o pacote (entra em `aulasRealizadas`); gera repasse pelo profissional da aula, sobre o valor
+  base dela; fica fora do relatório de frequência — não é presença nem falta — e do relatório de aulas sem evolução;
+  entra em `aulasSemProfissional` quando não tem profissional. Uma data reservada que cai num feriado continua
+  reservada (já é paga pelo percentual)
+- **Não se realiza, remarca nem atende** aula reservada (`409` no `realizar` e no `remarcar`, `422` no atendimento):
+  para isso, converta-a antes. A troca de profissional é aceita, conferindo a vaga
+- **Valor base e repasse:** na geração, o valor do pagamento é repartido entre as aulas criadas por peso — normal = 1,
+  reservada = percentual ÷ 100 —, com os centavos do arredondamento na última aula, e cada aula guarda a sua parte
+  (`aulas.valor_base`). O repasse usa esse valor (R$ 50 e R$ 35 no exemplo), e não mais o valor do pagamento dividido
+  igualmente pelas aulas, que daria a média (R$ 44,375) para as duas. Aulas anteriores à V57 não têm valor base e
+  continuam no cálculo antigo: o repasse de meses já fechados não muda
+- **Conversão** (`PATCH /aulas/{id}/converter-reserva`, área de cobrança): o paciente voltou antes e quer usar o
+  horário. A aula vira normal e pendente — a capacidade do horário é conferida de novo, com o mesmo lock da atribuição
+  — e nasce uma cobrança `COMPLEMENTO`, `PENDENTE`, com a diferença: `valor base × (100 − percentual) ÷ percentual`
+  (R$ 35 → R$ 15) ou o `valorComplemento` informado; vencimento em `app.cobranca.vencimento-dias` a partir de hoje.
+  O valor base da aula passa a ser base + complemento (R$ 50). Aula não reservada: `409`
+
+### Cobrança complementar
+
+- `tipo = COMPLEMENTO`, ligada à aula convertida (`aulaComplementoId`), com o período no dia da aula e pacote de 1
+- Não gera aulas na confirmação, não serve de base para a renovação do scheduler e não tem pacote para ajustar (`422`
+  no `PATCH /pagamentos/{id}/pacote`)
+- O `UNIQUE (plano_id, periodo_inicio)` virou índice único parcial só dos pacotes (V57): dois complementos do mesmo
+  plano podem cair na mesma data
+- Entra como qualquer pagamento na listagem e no XLSX de cobranças, nos recebimentos, no financeiro e na NFS-e
+
 ## Pagamentos
 
 - Status: `PENDENTE` → `PAGO` ou `VENCIDO`
-- Valor não pode ser menor que o valor do plano
+- Valor não pode ser menor que o valor do plano, exceto na [cobrança proporcional](#cobrança-proporcional) (#262) e
+  na [reserva de horário](#reserva-de-horário) (#263)
 - Não pode haver dois pagamentos para o mesmo plano no mesmo período (`UNIQUE plano_id + periodo_inicio`)
 - Ao confirmar (`PAGO`), as aulas do pacote são geradas automaticamente
 - `periodoFim` é a **data da última aula do pacote** (#243), calculada na criação e na renovação pelo mesmo método que
   gera as aulas, para os dois nunca divergirem. Antes da #243 era o fim do mês de calendário; os pagamentos já
   existentes não foram recalculados (decisão de 2026-11-26) e mantêm o `periodoFim` antigo
-- Toda resposta de pagamento traz `aulasPacote` (tamanho do pacote do plano) e `aulasRealizadas` (aulas do pagamento
+- Toda resposta de pagamento traz `aulasPacote` (tamanho do pacote da cobrança, #262), `valorPorAula` e `aulasRealizadas` (aulas do pagamento
   já realizadas, inclusive as de feriado), para a tela mostrar "X de N"
 - A confirmação de pagamento recebe `dataPagamento` no corpo da requisição; se omitida, usa a data atual
 - A forma de pagamento (`PIX`, `CARTAO_CREDITO`, `CARTAO_DEBITO`, `DINHEIRO`, `TRANSFERENCIA`) é registrada na **confirmação**, que é quando ela vira fato, e não na criação: a cobrança nasce no scheduler sem saber como o paciente vai pagar (#215). Serve para conferir o caixa e conciliar com o extrato
@@ -159,6 +231,50 @@ com cinco segundas não gera a quinta aula num plano 1x/semana: ela é a primeir
 - A exportação das cobranças em XLSX (`GET /pagamentos/xlsx`, #232) é a mesma consulta da listagem, com os mesmos filtros, validação e ordenação, mas sem paginação: a planilha traz as mesmas linhas das páginas somadas. Tem teto de **5000** pagamentos; um filtro que passe disso retorna `400` pedindo para restringi-lo, em vez de exportar uma planilha cortada
 - Na planilha, **dias em atraso** = dias corridos de `dataVencimento` até hoje (no fuso do estúdio, `app.fuso-horario`), nunca negativo: `0` para o que vence hoje ou depois e para pagamentos `PAGO`. Um `PENDENTE` que já venceu conta atraso mesmo antes de o scheduler das 06:00 marcá-lo como `VENCIDO`
 - A planilha traz, por pagamento, a quantidade de contatos de cobrança e a data (`dataContato`) do mais recente, e termina com uma linha de total (quantidade e soma dos valores)
+
+### Correção de pagamento pago
+
+Pagamento `PAGO` era imutável, e erro de lançamento só se corrigia por SQL — o caso de dezembro da paciente 41,
+importado do seufisio com R$ 1000 e 5 aulas num plano de 4 aulas por R$ 800 (#267). Agora o `ADMIN` corrige pelo
+`PATCH /pagamentos/{id}/correcao`:
+
+- Só pagamento `PAGO`; o em aberto continua sendo ajustado pelo `PATCH /pacote` (#262). O complemento de aula
+  convertida não é corrigido aqui: o valor dele compõe o `valor_base` da aula convertida, que pertence a outro
+  pagamento — decisão conservadora; corrigir um complemento exige ajustar os dois registros juntos
+- `motivo` obrigatório. Cada correção fica em `pagamento_correcoes`, log de inclusão (sem edição nem exclusão), com
+  valor, aulas e `periodoFim` antes e depois, aulas removidas, autor (e-mail, snapshot) e hora do estúdio
+- **Só valor** (sem `aulasPacote`): nenhuma aula sai e o período não muda
+- **Redução** (com `aulasPacote`, de 1 até o pacote atual): ficam as primeiras `aulasPacote` aulas do pagamento por data,
+  e as demais são apagadas. O critério é a lista de aulas, e não as datas do pacote, para acertar também o pagamento
+  com mais aulas que o pacote (gerado antes do pacote fixo da #243). Não sai aula realizada, de feriado, com sessão
+  vinculada ou convertida com complemento, nem reservada cuja data já passou (ela gera repasse depois da data):
+  `409`, sem alterar nada. A reservada futura sai. O `periodoFim` passa a ser a última aula do novo pacote, e por isso
+  só a cobrança mais recente do plano aceita redução (`422`), como no ajuste da #262
+- O valor corrigido é repartido de novo entre as aulas que ficam (`valor_base`, base do repasse), com o rateio da
+  geração (#263): a aula reservada pesa o percentual da reserva, a convertida também, e soma o valor do complemento.
+  O repasse e os relatórios passam a refletir o valor corrigido — inclusive de meses já fechados, porque a correção é
+  justamente do registro daquele mês. NFS-e já emitida para a competência precisa ser tratada à parte
+- O pagamento é lido com lock de escrita, como na confirmação e no ajuste de pacote
+- Toda resposta de pagamento traz `corrigido` (há correção registrada), calculado numa consulta só por página
+
+### Exclusão de pagamento em aberto
+
+Cobrança lançada por engano — duplicada, no plano ou período errado, de quem não vai continuar — ficava para sempre na
+inadimplência, no XLSX e no financeiro do paciente (#272). Agora a área de cobrança a apaga por
+`DELETE /pagamentos/{id}`:
+
+- Só `PENDENTE` ou `VENCIDO`. A cobrança em aberto ainda não gerou aulas (elas nascem na confirmação), então apagá-la não
+  mexe em agenda, repasse nem NFS-e. Pagamento `PAGO` não é apagado (`409`): valor e pacote dele se mudam pela
+  [correção](#correção-de-pagamento-pago)
+- Os contatos de cobrança do pagamento são apagados junto: são sobre uma dívida que deixa de existir
+- Pagamento com aula vinculada (não deveria haver, mas pode vir de importação): `409`, sem apagar nada
+- Cobrança `COMPLEMENTO` de aula convertida (#263): `422`. A conversão já somou o valor dela ao `valor_base` da aula, e
+  apagá-la deixaria o repasse inflado
+- Apagada a cobrança, o período fica livre: outra pode ser lançada no mesmo `periodoInicio`
+- O pagamento é lido com lock de escrita, como na confirmação e no ajuste de pacote. A exclusão é física, sem
+  histórico em tabela: fica uma linha de log com paciente, plano, valor, período, status, contatos apagados e usuário
+- Com a geração automática ligada, apagar a cobrança mais recente de um plano ativo faria o scheduler recriá-la no dia
+  seguinte. Por isso a geração está [desligada](#scheduler-processos-automáticos) desde a #271
 
 ### Contatos de cobrança
 
@@ -189,8 +305,9 @@ com cinco segundas não gera a quinta aula num plano 1x/semana: ela é a primeir
 
 ## Geração de Aulas
 
-- Aulas geradas nos dias da semana do plano, a partir de `periodoInicio`, até completar o pacote (#243) — a última
-  data é o `periodoFim`
+- Aulas geradas nos dias da semana do plano, a partir de `periodoInicio`, até completar o pacote **da cobrança**
+  (#243, #262) — a última data é o `periodoFim`. As datas do período de ausência nascem reservadas
+  ([reserva de horário](#reserva-de-horário), #263), e cada aula gerada recebe o seu `valor_base`
 - Sem duplicatas: ignora datas onde o paciente já tem aula registrada, mas a data **conta para o pacote** (a aula já
   existente ocupa a vaga)
 - Cada aula gerada nasce com o **fisioterapeuta padrão** do paciente (#245), desde que ele esteja ativo, o horário
@@ -616,6 +733,8 @@ para a recepção agir quando um aluno começa a faltar. É do `ADMIN` e da `REC
 - **Limites:** período de até 366 dias; acima de 5.000 linhas, `400`.
 - **Dados da migração:** as aulas de out–nov/2026 foram marcadas como realizadas em lote na virada do seufisio, então
   a frequência só é confiável a partir de 25/11/2026.
+- **Aula reservada (#263):** fica fora do relatório. O paciente avisou a ausência e pagou a reserva: ela não é presença
+  nem falta.
 
 ## Relatório de aulas sem evolução
 
@@ -632,6 +751,7 @@ próprias aulas porque `User` e `Profissional` não têm vínculo.
   `EvolucaoSessao`. Vale qualquer sessão avulsa do dia, de qualquer profissional e status, e o horário não é
   comparado; a sessão vinculada a outra aula é dessa aula e não conta.
 - **Aula de feriado** (#244) não entra: ela conta como realizada, mas não teve atendimento a evoluir.
+- **Aula reservada** (#263) também não entra: o paciente estava ausente, não houve atendimento.
 - **Só a evolução estruturada conta:** o campo legado `sessoes_pilates.evolucao` (texto livre, fora do contrato REST)
   é ignorado. Sessão sem `EvolucaoSessao` não basta.
 - **Entram também** aulas de paciente inativo (o controle do prontuário vale para o período em que ele frequentou) e
@@ -703,7 +823,26 @@ superclasse `EntidadeAuditavel`. Nenhum service preenche esses campos, e o que o
 | Cron (default) | Horário | Ação | Propriedade |
 |---|---|---|---|
 | `0 0 6 * * *` | 06:00 todo dia | Marca como `VENCIDO` pagamentos `PENDENTE` com `dataVencimento` passada | `app.cobranca.cron-vencidos` (env `APP_COBRANCA_CRON_VENCIDOS`) |
-| `0 0 7 * * *` | 07:00 todo dia | Gera cobranças futuras para planos ativos quando faltam ≤ 7 dias para o fim do período atual; a renovação começa no dia seguinte ao `periodoFim` anterior e termina na última aula do novo pacote (#243) | `app.cobranca.cron-cobrancas-futuras` (env `APP_COBRANCA_CRON_COBRANCAS_FUTURAS`) |
+| `-` (desligado, #271) | 07:00 todo dia quando ligado (`0 0 7 * * *`) | Gera cobranças futuras para planos ativos quando faltam ≤ 7 dias para o fim do período atual; a renovação começa no dia seguinte ao `periodoFim` anterior e termina na última aula do novo pacote (#243). Só pacotes contam: o complemento de aula convertida (#263) é ignorado. A primeira cobrança de um plano sem cobranças segue a regra abaixo (#266) | `app.cobranca.cron-cobrancas-futuras` (env `APP_COBRANCA_CRON_COBRANCAS_FUTURAS`) |
+
+**Geração automática desligada (#271).** Depois da virada do seufisio, a clínica prefere lançar a próxima cobrança à
+mão quando o pacote acaba, acertando pacote, valor e reserva com o paciente antes. Por isso o padrão de
+`app.cobranca.cron-cobrancas-futuras` é `-`, e nenhuma renovação nasce sozinha: a recepção lança pelo
+`POST /pagamentos`, informando o `periodoInicio`. A subida registra no log se a geração está ligada ou desligada. O
+código continua: definir `APP_COBRANCA_CRON_COBRANCAS_FUTURAS` com um cron (ex.: `0 0 7 * * *`) a religa, com as regras
+abaixo. A marcação de `VENCIDO` continua ligada e não aceita `-`.
+
+**Primeira cobrança de um plano (#266).** Antes, o plano ativo sem nenhuma cobrança recebia uma começando no dia do
+scheduler, o que cobrava duas vezes o mês de quem trocava de plano (o caso real: dezembro pago no plano antigo e
+cobrado de novo no novo a partir de 02/12). Agora o início é o maior entre:
+
+- o `dataInicio` do plano;
+- o dia seguinte ao último `periodoFim` das cobranças de **pacote** do paciente em **outros** planos, em qualquer
+  status — o período já cobrado no plano antigo continua dele;
+- hoje, no fuso do estúdio (`app.fuso-horario`): nada retroativo.
+
+Esse início é ajustado para o primeiro dia de aula do plano a partir dele, e a cobrança só é gerada quando faltam 7
+dias ou menos, a mesma antecedência da renovação. A renovação de quem já tem cobrança não mudou.
 
 O vencimento das cobranças geradas pelo scheduler é definido por `app.cobranca.vencimento-dias` (env
 `APP_COBRANCA_VENCIMENTO_DIAS`, default `10`), somado ao início do período. O tamanho padrão de página nas

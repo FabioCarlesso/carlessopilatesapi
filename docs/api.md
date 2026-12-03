@@ -95,7 +95,7 @@ da tabela abaixo. Rota que o
 | `/users/me`, `/users/me/senha`, `/users/me/preferencias` | ✓ | ✓ | ✓ |
 
 Só de `ADMIN`: `/users/**` (exceto `/users/me*`), `/admin/**`, `/actuator/**` além de health/info, escrita em
-`/bloqueios`, `/profissionais` e `/disponibilidades` (inclusive `POST /profissionais/{id}/disponibilidades`), `GET /pagamentos`, `GET /pagamentos/xlsx`, `/pagamentos/{id}/cobrancas`, `/api/relatorios/aulas-sem-evolucao`, `/dashboard/indicadores` e
+`/bloqueios`, `/profissionais` e `/disponibilidades` (inclusive `POST /profissionais/{id}/disponibilidades`), `GET /pagamentos`, `GET /pagamentos/xlsx`, `/pagamentos/{id}/cobrancas`, `/pagamentos/{id}/correcao`, `/pagamentos/{id}/correcoes`, `/api/relatorios/aulas-sem-evolucao`, `/dashboard/indicadores` e
 `/dashboard/aulas-por-profissional`. `PACIENTE` só acessa `/users/me*` até o portal do paciente existir.
 
 O cadastro de usuários é restrito a administradores (`POST /users`); não há registro público. Em desenvolvimento, use um dos [usuários de seed](banco-de-dados.md#usuários-de-seed-perfil-dev); em produção, o admin inicial criado a partir de `APP_INITIAL_ADMIN_*`.
@@ -224,6 +224,10 @@ pagamento copiam esse horário. Sem ele, as aulas nascem sem horário e ficam fo
 | `GET` | `/pagamentos/{id}` | Buscar pagamento por ID |
 | `GET` | `/pagamentos/paciente/{id}` | Listar pagamentos do paciente (paginado) |
 | `PATCH` | `/pagamentos/{id}/pagar` | Confirmar pagamento e gerar aulas; aceita `dataPagamento` e `formaPagamento` opcionais no corpo |
+| `PATCH` | `/pagamentos/{id}/pacote` | Ajustar o pacote (`aulasPacote`, `valor` opcional) de uma cobrança ainda não paga — mês proporcional (#262) |
+| `DELETE` | `/pagamentos/{id}` | Excluir pagamento `PENDENTE` ou `VENCIDO` lançado por engano, com os contatos de cobrança dele (#272) |
+| `PATCH` | `/pagamentos/{id}/correcao` | Corrigir valor e, opcionalmente, reduzir o pacote de um pagamento já pago, com `motivo` (#267, `ADMIN`) |
+| `GET` | `/pagamentos/{id}/correcoes` | Histórico de correções do pagamento, da mais recente para a mais antiga (#267, `ADMIN`) |
 | `GET` | `/pagamentos` | Listagem global paginada (gestão de inadimplência, `ADMIN`); filtros `status`, `vencimentoDe`, `vencimentoAte`, `pacienteId` e `formaPagamento` |
 | `GET` | `/pagamentos/xlsx` | Exporta em XLSX a listagem global com os mesmos filtros e `sort`, sem paginação (`ADMIN`) |
 | `POST` | `/pagamentos/{id}/cobrancas` | Registrar contato de cobrança do pagamento (`ADMIN`) |
@@ -232,13 +236,106 @@ pagamento copiam esse horário. Sem ele, as aulas nascem sem horário e ficam fo
 
 ### Pacote de aulas
 
-Toda resposta de pagamento traz o pacote do plano (#243):
+Toda resposta de pagamento traz o pacote da cobrança (#243, #262):
 
 - `periodoFim`: data da última aula do pacote (pagamentos criados antes da #243 mantêm o fim do mês).
-- `aulasPacote`: tamanho do pacote — 4, 8 ou 12 aulas por mês, vezes os meses do tipo do plano.
-- `aulasRealizadas`: aulas do pagamento já realizadas, inclusive as de feriado. Com `aulasPacote`, dá o "X de N".
-- `aulasSemProfissional`: aulas do pagamento sem profissional, ainda não realizadas ou de feriado — por exemplo, as
-  que o fisioterapeuta padrão não pôde assumir por lotação ou indisponibilidade (#245). Acima de zero, a tela avisa.
+- `aulasPacote`: tamanho do pacote da cobrança — o do plano (4, 8 ou 12 aulas por mês, vezes os meses do tipo) ou
+  menos, no mês proporcional.
+- `valorPorAula`: `valor ÷ aulasPacote`, em 2 casas.
+- `aulasRealizadas`: aulas do pagamento já realizadas, inclusive as de feriado e as reservadas. Com `aulasPacote`, dá o
+  "X de N".
+- `aulasSemProfissional`: aulas do pagamento sem profissional, ainda não realizadas, de feriado ou reservadas — por
+  exemplo, as que o fisioterapeuta padrão não pôde assumir por lotação ou indisponibilidade (#245). Acima de zero, a
+  tela avisa.
+- `tipo` (`PACOTE` ou `COMPLEMENTO`), `reservaInicio`/`reservaFim`, `aulasReservadas`, `percentualReserva` e
+  `aulaComplementoId`: a [reserva de horário](#reserva-de-horário) (#263). Sem reserva, as datas e o percentual vêm
+  nulos e `aulasReservadas` é `0`.
+
+### Cobrança proporcional
+
+O mês com menos sessões que o pacote do plano — o paciente que faz 8 e vai viajar, fazendo 5 (#262):
+
+```
+POST /pagamentos
+{"pacienteId": 7, "planoId": 3, "dataVencimento": "2026-12-12", "periodoInicio": "2026-12-02", "aulasPacote": 5}
+
+PATCH /pagamentos/42/pacote
+{"aulasPacote": 5, "valor": 240.00}
+```
+
+- `aulasPacote` vai de 1 até o pacote do plano; ausente, vale o pacote do plano. `0` ou negativo retorna `400` na
+  validação do corpo, e acima do pacote do plano, `400` com a mensagem da faixa. No `PATCH` ele é obrigatório.
+- `valor` ausente usa o **proporcional**: `valor do plano × aulasPacote ÷ pacote do plano`, em 2 casas (meio para
+  cima). Ex.: R$ 400 × 5 ÷ 8 = R$ 250,00. Quem calcula uma sugestão na tela deve usar a mesma ordem — multiplicar
+  antes de dividir —, senão o centavo pode divergir (R$ 200 × 5 ÷ 12 = R$ 83,33, e não 5 × R$ 16,67).
+- `valor` abaixo do valor do plano só é aceito com pacote reduzido; com o pacote cheio continua `400`.
+- O `PATCH` só ajusta cobrança `PENDENTE` ou `VENCIDO` (`PAGO` → `409`: as aulas já foram geradas) e só a mais
+  recente do plano (`422`: mudar o fim de uma cobrança que já tem sucessora abriria buraco ou sobreposição). O
+  `periodoFim` é recalculado; o `periodoInicio` não muda. Autorização: a mesma do restante de `/pagamentos/**`.
+
+### Reserva de horário
+
+O paciente ausente paga o percentual da reserva (70% por padrão) pelas aulas do período, e os horários ficam
+guardados (#263). Vai junto com o pacote, no mesmo `POST` ou `PATCH`:
+
+```
+POST /pagamentos
+{"pacienteId": 7, "planoId": 3, "dataVencimento": "2026-12-12", "periodoInicio": "2026-12-02",
+ "reservaInicio": "2026-12-14", "reservaFim": "2026-12-23"}
+
+PATCH /pagamentos/42/pacote
+{"aulasPacote": 8, "reservaInicio": "2026-12-14", "reservaFim": "2026-12-23"}
+
+PATCH /aulas/310/converter-reserva
+{"valorComplemento": 15.00}
+```
+
+- `reservaInicio` e `reservaFim` são inclusivos e só valem juntos (uma ponta só ou fim antes do início: `400`). O período
+  precisa conter ao menos uma data do pacote (`422`). O `PATCH /pacote` é substituição completa: sem as datas, a
+  cobrança fica sem reserva.
+- `valor` ausente usa o sugerido: `valor do plano × (normais × 100 + reservadas × percentual) ÷ (pacote × 100)`, em 2
+  casas, meio para cima (R$ 400, 8 aulas, 3 reservadas a 70%: R$ 355,00). Com reserva, valor abaixo do plano é aceito.
+- As aulas das datas reservadas nascem com `reservada = true` e `realizada = true` (`AulaResponseDTO.reservada`):
+  ocupam a vaga, não aceitam `realizar`, `remarcar` (`409`) nem atendimento (`422`).
+- `PATCH /aulas/{id}/converter-reserva` (corpo opcional; `ADMIN`, `RECEPCAO`, `FINANCEIRO`) devolve
+  `{aula, complemento}`: a aula normal e pendente e a cobrança `COMPLEMENTO` `PENDENTE` com a diferença
+  (`valor base × (100 − percentual) ÷ percentual`, ou `valorComplemento`). Aula não reservada ou horário sem vaga:
+  `409`; `valorComplemento` ≤ 0: `400`.
+- A cobrança `COMPLEMENTO` se confirma pelo `PATCH /pagamentos/{id}/pagar` como as outras, mas não gera aulas e não
+  aceita `PATCH /pacote` (`422`).
+
+### Correção de pagamento pago
+
+Pagamento `PAGO` não tem edição; erro de lançamento é corrigido pelo `ADMIN`, com motivo (#267):
+
+```
+PATCH /pagamentos/34/correcao
+{"valor": 800.00, "aulasPacote": 4, "motivo": "Importado com 5 aulas; o plano é 4"}
+```
+
+- `valor` (> 0) e `motivo` (até 500 caracteres) são obrigatórios; `aulasPacote` é opcional e só reduz (1 até o pacote
+  atual), senão `400`. Sem `aulasPacote`, só o valor muda: nenhuma aula sai e o período fica como está.
+- Com `aulasPacote`, ficam as primeiras aulas do pagamento (por data) e as demais são apagadas; o `periodoFim` passa a
+  ser a última aula do novo pacote. `409` se alguma aula a apagar foi realizada, é de feriado, tem sessão, foi
+  convertida de reservada ou é reservada com data passada — nada é alterado.
+- `422`: pagamento não pago (use `PATCH /pagamentos/{id}/pacote`), complemento de aula convertida, ou redução fora da
+  cobrança mais recente do plano.
+- A resposta é o pagamento com `corrigido: true`; toda resposta de pagamento traz `corrigido`.
+- `GET /pagamentos/{id}/correcoes` lista cada correção com valor, aulas e `periodoFim` antes e depois, aulas
+  removidas, `motivo`, `registradoPor` e `registradoEm` (hora do estúdio).
+
+### Exclusão de pagamento em aberto
+
+Cobrança `PENDENTE` ou `VENCIDO` lançada por engano é apagada pela área de cobrança (#272):
+
+```
+DELETE /pagamentos/42
+```
+
+- `204` sem corpo. Os contatos de cobrança do pagamento são apagados junto.
+- `409`: pagamento já pago (use `PATCH /pagamentos/{id}/correcao`) ou com aulas vinculadas.
+- `422`: cobrança `COMPLEMENTO` de aula convertida.
+- Autorização: a mesma do restante de `/pagamentos/**` (`ADMIN`, `RECEPCAO`, `FINANCEIRO`).
 
 ### Confirmação e forma de pagamento
 
@@ -310,6 +407,7 @@ GET /pagamentos/xlsx?status=PENDENTE&vencimentoDe=2026-11-25&vencimentoAte=2026-
 | `PATCH` | `/aulas/{id}/realizar` | Marcar aula como realizada, opcionalmente com `profissionalId` (query param) |
 | `PATCH` | `/aulas/{id}/profissional` | Atribuir ou desvincular o profissional de uma aula ainda não realizada ou de feriado (corpo; na de feriado, sem checar vaga) |
 | `PATCH` | `/aulas/{id}/remarcar` | Trocar a data e/ou o horário de uma aula ainda não realizada (corpo) |
+| `PATCH` | `/aulas/{id}/converter-reserva` | Converter aula reservada em aula normal e criar a cobrança complementar (#263; `ADMIN`, `RECEPCAO`, `FINANCEIRO`; corpo opcional `valorComplemento`) |
 | `POST` | `/aulas/{id}/atendimento` | Registrar o atendimento da aula: sessão vinculada, realização e evolução opcional (corpo opcional) |
 | `GET` | `/aulas/{id}/atendimento` | Buscar o atendimento da aula (aula, sessão e evolução) |
 

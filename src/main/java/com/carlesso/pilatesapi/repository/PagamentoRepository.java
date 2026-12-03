@@ -3,8 +3,10 @@ package com.carlesso.pilatesapi.repository;
 import com.carlesso.pilatesapi.entity.Pagamento;
 import com.carlesso.pilatesapi.entity.Plano;
 import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
+import com.carlesso.pilatesapi.entity.enums.TipoCobranca;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -43,9 +45,32 @@ public interface PagamentoRepository extends JpaRepository<Pagamento, Long>, Jpa
 
     List<Pagamento> findByStatusAndDataVencimentoBefore(StatusPagamento status, LocalDate data);
 
-    boolean existsByPlanoAndPeriodoInicio(Plano plano, LocalDate periodoInicio);
+    /** Só os pacotes: complementos (#263) do mesmo plano podem cair na mesma data (índice único parcial da V57). */
+    boolean existsByPlanoAndPeriodoInicioAndTipo(Plano plano, LocalDate periodoInicio, TipoCobranca tipo);
 
-    Optional<Pagamento> findTopByPlanoOrderByPeriodoFimDesc(Plano plano);
+    /**
+     * Última cobrança do plano do {@code tipo} informado. A renovação e o ajuste de pacote usam {@code PACOTE}: o
+     * complemento de uma aula convertida (#263) não é período do plano.
+     */
+    Optional<Pagamento> findTopByPlanoAndTipoOrderByPeriodoFimDesc(Plano plano, TipoCobranca tipo);
+
+    /** Cobranças complementares das aulas informadas (#263): as aulas reservadas já convertidas. */
+    List<Pagamento> findByAulaComplementoIdIn(Collection<Long> aulaIds);
+
+    /**
+     * Fim do último período cobrado do paciente em <b>outros</b> planos (#266), em qualquer status: na troca de plano,
+     * o mês já cobrado no plano antigo não pode ser cobrado de novo no novo. Nulo sem cobrança em outro plano.
+     */
+    @Query(
+            """
+            select max(p.periodoFim)
+            from Pagamento p
+            where p.paciente.id = :pacienteId
+              and p.plano.id <> :planoId
+              and p.tipo = com.carlesso.pilatesapi.entity.enums.TipoCobranca.PACOTE
+            """)
+    LocalDate findFimDoUltimoPeriodoEmOutrosPlanos(
+            @Param("pacienteId") Long pacienteId, @Param("planoId") Long planoId);
 
     @Query(
             """

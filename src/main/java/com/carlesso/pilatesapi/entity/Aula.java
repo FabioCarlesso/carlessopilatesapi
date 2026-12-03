@@ -1,6 +1,7 @@
 package com.carlesso.pilatesapi.entity;
 
 import jakarta.persistence.*;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 
@@ -38,6 +39,21 @@ public class Aula extends EntidadeAuditavel {
     /** Caiu num feriado e foi marcada realizada por isso (#244): gera repasse, consome o pacote e não é falta. */
     @Column(nullable = false)
     private boolean feriado = false;
+
+    /**
+     * Data do período de ausência do paciente (#263): a aula guarda o horário dele, ocupa a vaga, consome o pacote e gera
+     * repasse sobre o valor reservado, mas não houve atendimento. Nasce realizada, como a de feriado, e volta a pendente
+     * quando é convertida em aula normal.
+     */
+    @Column(nullable = false)
+    private boolean reservada = false;
+
+    /**
+     * Parte do valor da cobrança que esta aula representa (#263), base do repasse do profissional. Nulo nas aulas
+     * anteriores à V57, em que o repasse divide o valor do pagamento igualmente pelas aulas dele.
+     */
+    @Column(name = "valor_base", precision = 10, scale = 2)
+    private BigDecimal valorBase;
 
     /** Bloqueio que marcou a aula como feriado; é por ele que a marcação é desfeita, sem tocar em aula realizada. */
     @ManyToOne(fetch = FetchType.LAZY)
@@ -118,6 +134,31 @@ public class Aula extends EntidadeAuditavel {
 
     public BloqueioAgenda getBloqueioFeriado() {
         return bloqueioFeriado;
+    }
+
+    public boolean isReservada() {
+        return reservada;
+    }
+
+    /** Marca a aula como reservada (#263): realizada sem atendimento, ocupando a vaga do paciente ausente. */
+    public void marcarReservada() {
+        this.realizada = true;
+        this.reservada = true;
+    }
+
+    /** Converte a reservada em aula normal e pendente, com o novo valor base (#263). */
+    public void converterReserva(BigDecimal novoValorBase) {
+        this.realizada = false;
+        this.reservada = false;
+        this.valorBase = novoValorBase;
+    }
+
+    public BigDecimal getValorBase() {
+        return valorBase;
+    }
+
+    public void setValorBase(BigDecimal valorBase) {
+        this.valorBase = valorBase;
     }
 
     /** Marca a aula como realizada pelo feriado do {@code bloqueio}. */

@@ -110,6 +110,9 @@ public class SecurityConfig {
                         .hasRole("ADMIN")
                         .requestMatchers("/pagamentos/*/cobrancas", "/pagamentos/*/cobrancas/**")
                         .hasRole("ADMIN")
+                        // Correção de pagamento já pago (#267): mexe em registro financeiro fechado, só ADMIN.
+                        .requestMatchers("/pagamentos/*/correcao", "/pagamentos/*/correcoes")
+                        .hasRole("ADMIN")
                         // Indicadores históricos são gestão do negócio, tela de ADMIN (#202). O /dashboard/resumo
                         // segue aberto à equipe: alimenta o painel inicial de todos os perfis.
                         .requestMatchers("/dashboard/indicadores", "/dashboard/aulas-por-profissional")
@@ -134,6 +137,10 @@ public class SecurityConfig {
                         // PATCH /aulas/{id}/realizar, mas não lê nem escreve evolução. Antes da regra de /aulas/**.
                         .requestMatchers("/aulas/*/atendimento")
                         .hasAnyRole(CLINICA)
+                        // Conversão de aula reservada (#263): gera a cobrança complementar, então é da área de
+                        // cobrança, e não da agenda. Antes da regra de /aulas/**.
+                        .requestMatchers(HttpMethod.PATCH, "/aulas/*/converter-reserva")
+                        .hasAnyRole(COBRANCA)
                         // Dados clínicos que moram debaixo de /pacientes: o histórico de pontos de dor (#249) e o
                         // prontuário em PDF (#250). Antes da regra de /pacientes/**, que é da equipe toda e liberaria a
                         // recepção e o financeiro. A evolução avulsa (/evolucoes-sessao/{id}/pdf) já cai na regra

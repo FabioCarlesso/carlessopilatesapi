@@ -14,8 +14,12 @@ import com.carlesso.pilatesapi.dto.AtendimentoRequestDTO;
 import com.carlesso.pilatesapi.dto.AtendimentoResponseDTO;
 import com.carlesso.pilatesapi.dto.AulaProfissionalRequestDTO;
 import com.carlesso.pilatesapi.dto.AulaResponseDTO;
+import com.carlesso.pilatesapi.dto.ConversaoReservaResponseDTO;
+import com.carlesso.pilatesapi.dto.PagamentoResponseDTO;
 import com.carlesso.pilatesapi.dto.SessaoPilatesResponseDTO;
+import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
 import com.carlesso.pilatesapi.entity.enums.StatusSessao;
+import com.carlesso.pilatesapi.entity.enums.TipoCobranca;
 import com.carlesso.pilatesapi.entity.enums.TipoSessao;
 import com.carlesso.pilatesapi.exception.BusinessException;
 import com.carlesso.pilatesapi.exception.ConflictException;
@@ -24,6 +28,8 @@ import com.carlesso.pilatesapi.service.AtendimentoService;
 import com.carlesso.pilatesapi.service.AulaService;
 import com.carlesso.pilatesapi.service.CustomUserDetailsService;
 import com.carlesso.pilatesapi.service.JwtService;
+import com.carlesso.pilatesapi.service.PagamentoService;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
@@ -55,6 +61,9 @@ class AulaControllerTest {
     AtendimentoService atendimentoService;
 
     @MockitoBean
+    PagamentoService pagamentoService;
+
+    @MockitoBean
     JwtService jwtService;
 
     @MockitoBean
@@ -63,6 +72,71 @@ class AulaControllerTest {
     private AulaResponseDTO aulaResponse(boolean realizada) {
         return new AulaResponseDTO(
                 1L, 1L, "Ana", 7L, "Paula", 1L, LocalDate.of(2025, 2, 3), null, realizada, false, null, false);
+    }
+
+    @Test
+    void converterReserva_semCorpo_retorna200ComAulaEComplemento() throws Exception {
+        var complemento = new PagamentoResponseDTO(
+                9L,
+                1L,
+                "Ana",
+                1L,
+                new BigDecimal("15.00"),
+                StatusPagamento.PENDENTE,
+                null,
+                null,
+                LocalDate.of(2025, 2, 13),
+                LocalDate.of(2025, 2, 3),
+                LocalDate.of(2025, 2, 3),
+                1,
+                new BigDecimal("15.00"),
+                0,
+                0,
+                TipoCobranca.COMPLEMENTO,
+                null,
+                null,
+                0,
+                new BigDecimal("70.00"),
+                1L);
+        when(pagamentoService.converterReserva(1L, null))
+                .thenReturn(new ConversaoReservaResponseDTO(aulaResponse(false), complemento));
+
+        mockMvc.perform(patch("/aulas/1/converter-reserva"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.aula.realizada").value(false))
+                .andExpect(jsonPath("$.aula.reservada").value(false))
+                .andExpect(jsonPath("$.complemento.tipo").value("COMPLEMENTO"))
+                .andExpect(jsonPath("$.complemento.valor").value(15.00));
+    }
+
+    @Test
+    void converterReserva_comValorInformado_repassaOValor() throws Exception {
+        when(pagamentoService.converterReserva(eq(1L), any())).thenReturn(null);
+
+        mockMvc.perform(patch("/aulas/1/converter-reserva")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"valorComplemento\":12.00}"))
+                .andExpect(status().isOk());
+        org.mockito.Mockito.verify(pagamentoService).converterReserva(1L, new BigDecimal("12.00"));
+    }
+
+    @Test
+    void converterReserva_valorZero_retorna400SemChamarOServico() throws Exception {
+        mockMvc.perform(patch("/aulas/1/converter-reserva")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"valorComplemento\":0}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(pagamentoService);
+    }
+
+    @Test
+    void converterReserva_aulaNaoReservada_retorna409() throws Exception {
+        when(pagamentoService.converterReserva(1L, null))
+                .thenThrow(new ConflictException("Só aula reservada pode ser convertida em aula normal"));
+
+        mockMvc.perform(patch("/aulas/1/converter-reserva"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("reservada")));
     }
 
     @Test

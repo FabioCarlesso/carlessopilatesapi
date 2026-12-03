@@ -19,6 +19,8 @@ import com.carlesso.pilatesapi.repository.SessaoPilatesRepository;
 import com.carlesso.pilatesapi.repository.SessaoPilatesRepository.AtendimentoDaAulaProjection;
 import com.carlesso.pilatesapi.util.PaginacaoGuard;
 import com.carlesso.pilatesapi.util.PeriodoGuard;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -29,6 +31,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -39,6 +42,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AulaService {
+
+    private static final BigDecimal CEM = BigDecimal.valueOf(100);
 
     static final Set<String> CAMPOS_ORDENAVEIS_POR_PACIENTE = Set.of("data", "horario", "realizada");
 
@@ -77,7 +82,8 @@ public class AulaService {
         // senão, sem profissional, e a capacidade só entra em jogo quando alguém for atribuído.
         LocalTime horario = pagamento.getPlano().getHorario();
 
-        List<LocalDate> datas = datasDoPacote(pagamento.getPlano(), pagamento.getPeriodoInicio());
+        List<LocalDate> datas =
+                datasDoPacote(pagamento.getPlano(), pagamento.getPeriodoInicio(), pagamento.getAulasPacote());
         Profissional padrao = travarPadraoAtivo(pagamento.getPaciente().getProfissionalPadrao());
         List<BloqueioAgenda> feriados = bloqueioAgendaRepository.findFeriadosDiaInteiroQueIntersectam(
                 datas.get(0), datas.get(datas.size() - 1));
@@ -91,29 +97,106 @@ public class AulaService {
                 aula.setPagamento(pagamento);
                 aula.setData(data);
                 aula.setHorario(horario);
-                // Aula em feriado já cadastrado nasce realizada (#244).
-                feriadoQueCobre(feriados, data).ifPresent(aula::marcarFeriado);
+                if (pagamento.dataReservada(data)) {
+                    // Data do período de ausência (#263): a aula guarda o horário do paciente e ocupa a vaga. Continua
+                    // reservada mesmo num feriado — já é paga pelo percentual da reserva.
+                    aula.marcarReservada();
+                } else {
+                    // Aula em feriado já cadastrado nasce realizada (#244).
+                    feriadoQueCobre(feriados, data).ifPresent(aula::marcarFeriado);
+                }
                 aula.setProfissional(profissionalPadraoParaAula(padrao, aula));
                 aulas.add(aula);
             }
         }
+        ratearValorBase(pagamento, aulas);
 
         return aulaRepository.saveAll(aulas);
     }
 
     /**
-     * Datas do pacote de aulas de um pagamento que começa em {@code inicio}: as próximas ocorrências dos
-     * {@code diasSemana} do plano, a partir de {@code inicio} inclusive, até completar
-     * {@link Plano#getTamanhoDoPacote()}. A
-     * última data é o {@code periodoFim} do pagamento — geração e cálculo do período usam este único método para não
-     * divergirem.
+     * Reparte o valor do pagamento entre as aulas geradas (#263), base do repasse de cada uma: a aula normal pesa 1 e a
+     * reservada pesa o percentual da reserva. Os centavos que o arredondamento deixa ficam na última aula, para a soma
+     * bater com o valor. Só as aulas criadas entram: a que o paciente já tinha na data pertence a outro pagamento.
      */
+    static void ratearValorBase(Pagamento pagamento, List<Aula> aulas) {
+        ratearValorBase(pagamento, aulas, Aula::isReservada);
+    }
+
+    /**
+     * Rateio do {@link #ratearValorBase(Pagamento, List)} com o critério de peso explícito: {@code pesaPercentual} diz
+     * quais aulas pesam o percentual da reserva. A correção de pagamento pago (#267) inclui as aulas reservadas já
+     * convertidas, que nasceram com esse peso.
+     */
+    public static void ratearValorBase(Pagamento pagamento, List<Aula> aulas, Predicate<Aula> pesaPercentual) {
+        if (aulas.isEmpty()) {
+            return;
+        }
+        BigDecimal pesoReservada = pagamento.getPercentualReserva() != null
+                ? pagamento.getPercentualReserva().divide(CEM, 6, RoundingMode.HALF_UP)
+                : BigDecimal.ONE;
+        List<BigDecimal> pesos = aulas.stream()
+                .map(a -> pesaPercentual.test(a) ? pesoReservada : BigDecimal.ONE)
+                .toList();
+        BigDecimal soma = pesos.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal distribuido = BigDecimal.ZERO;
+        for (int i = 0; i < aulas.size() - 1; i++) {
+            BigDecimal parte = pagamento.getValor().multiply(pesos.get(i)).divide(soma, 2, RoundingMode.HALF_UP);
+            aulas.get(i).setValorBase(parte);
+            distribuido = distribuido.add(parte);
+        }
+        aulas.get(aulas.size() - 1).setValorBase(pagamento.getValor().subtract(distribuido));
+    }
+
+    /**
+     * Converte a aula reservada em aula normal e pendente (#263), com o novo valor base. Ela já ocupava a vaga, mas a
+     * capacidade é conferida de novo, com o mesmo lock da atribuição: um {@code realizar} com outro profissional pode
+     * ter passado o horário do limite enquanto ela estava reservada.
+     *
+     * @throws ConflictException ({@code 409}) se a aula não está reservada ou o horário não tem mais vaga
+     */
+    @Transactional
+    public void converterReserva(Aula aula, BigDecimal novoValorBase) {
+        if (!aula.isReservada()) {
+            throw new ConflictException("Só aula reservada pode ser convertida em aula normal");
+        }
+        exigirVagaNoHorario(aula, aula.getProfissional(), aula.getData(), aula.getHorario());
+        aula.converterReserva(novoValorBase);
+    }
+
+    /**
+     * Quantas datas do pacote do pagamento caem no período de ausência (#263): as aulas reservadas que ele tem ou vai
+     * gerar. Calculado das datas do pacote, e não das aulas, para valer também antes da confirmação.
+     */
+    public static int contarDatasReservadas(Pagamento pagamento) {
+        if (!pagamento.temReserva() || pagamento.isComplemento()) {
+            return 0;
+        }
+        return (int)
+                datasDoPacote(pagamento.getPlano(), pagamento.getPeriodoInicio(), pagamento.getAulasPacote()).stream()
+                        .filter(pagamento::dataReservada)
+                        .count();
+    }
+
+    /** Datas do pacote cheio do plano que começa em {@code inicio}; ver {@link #datasDoPacote(Plano, LocalDate, int)}. */
     public static List<LocalDate> datasDoPacote(Plano plano, LocalDate inicio) {
+        return datasDoPacote(plano, inicio, plano.getTamanhoDoPacote());
+    }
+
+    /**
+     * Datas de um pacote de {@code tamanho} aulas que começa em {@code inicio}: as próximas ocorrências dos
+     * {@code diasSemana} do plano, a partir de {@code inicio} inclusive. O tamanho é o da cobrança (#262) — o pacote do
+     * plano ({@link Plano#getTamanhoDoPacote()}) ou menos, no mês proporcional. A última data é o {@code periodoFim} do
+     * pagamento — geração e cálculo do período usam este único método para não divergirem.
+     */
+    public static List<LocalDate> datasDoPacote(Plano plano, LocalDate inicio, int tamanho) {
         Set<DayOfWeek> dias = plano.getDiasSemana() == null ? Set.of() : Set.copyOf(plano.getDiasSemana());
         if (dias.isEmpty()) {
             throw new BusinessException("Plano sem dias da semana não gera pacote de aulas");
         }
-        int tamanho = plano.getTamanhoDoPacote();
+        if (tamanho < 1) {
+            throw new IllegalArgumentException("O pacote precisa ter ao menos uma aula");
+        }
         List<LocalDate> datas = new ArrayList<>(tamanho);
         LocalDate data = inicio;
         while (datas.size() < tamanho) {
@@ -125,9 +208,14 @@ public class AulaService {
         return datas;
     }
 
-    /** Último dia do pacote que começa em {@code inicio}: o {@code periodoFim} do pagamento. */
+    /** Último dia do pacote cheio do plano que começa em {@code inicio}. */
     public static LocalDate fimDoPacote(Plano plano, LocalDate inicio) {
-        List<LocalDate> datas = datasDoPacote(plano, inicio);
+        return fimDoPacote(plano, inicio, plano.getTamanhoDoPacote());
+    }
+
+    /** Último dia do pacote de {@code tamanho} aulas que começa em {@code inicio}: o {@code periodoFim} do pagamento. */
+    public static LocalDate fimDoPacote(Plano plano, LocalDate inicio, int tamanho) {
+        List<LocalDate> datas = datasDoPacote(plano, inicio, tamanho);
         return datas.get(datas.size() - 1);
     }
 
@@ -312,6 +400,7 @@ public class AulaService {
     @Transactional
     public AulaResponseDTO realizarAula(Long id, Long profissionalId) {
         Aula aula = encontrar(id);
+        exigirNaoReservada(aula);
         if (aula.isRealizada()) {
             throw new ConflictException("Aula já foi marcada como realizada");
         }
@@ -334,8 +423,9 @@ public class AulaService {
     public AulaResponseDTO atribuirProfissional(Long id, Long profissionalId) {
         Aula aula = encontrar(id);
         // A aula de feriado é realizada sem atendimento: o profissional define só quem recebe o repasse (#244), então a
-        // troca continua aberta e não disputa vaga no horário.
-        if (aula.isRealizada() && !aula.isFeriado()) {
+        // troca continua aberta e não disputa vaga no horário. A reservada (#263) também aceita a troca, mas, como
+        // guarda o horário do paciente, continua disputando a vaga.
+        if (aula.isRealizada() && !aula.isFeriado() && !aula.isReservada()) {
             throw new ConflictException("Aula já realizada não pode ter o profissional alterado");
         }
         Profissional profissional = resolverProfissional(profissionalId);
@@ -369,6 +459,7 @@ public class AulaService {
     @Transactional
     public AulaResponseDTO remarcar(Long id, LocalDate novaData, LocalTime novoHorario) {
         Aula aula = encontrar(id);
+        exigirNaoReservada(aula);
         if (aula.isRealizada()) {
             throw new ConflictException("Aula já realizada não pode ser remarcada");
         }
@@ -450,6 +541,18 @@ public class AulaService {
                 de.isAfter(horario) ? null : de,
                 ate.isBefore(horario) ? null : ate,
                 aula.getId() != null ? aula.getId() : -1L);
+    }
+
+    /**
+     * A aula reservada (#263) não teve atendimento e guarda o horário do paciente ausente: realizá-la ou remarcá-la
+     * exige convertê-la antes, o que gera a cobrança da diferença.
+     */
+    public static void exigirNaoReservada(Aula aula) {
+        if (aula.isReservada()) {
+            throw new ConflictException(
+                    "Aula reservada pela ausência do paciente: converta-a em aula normal antes (PATCH"
+                            + " /aulas/{id}/converter-reserva)");
+        }
     }
 
     private static boolean mesmoProfissional(Profissional novo, Profissional atual) {
