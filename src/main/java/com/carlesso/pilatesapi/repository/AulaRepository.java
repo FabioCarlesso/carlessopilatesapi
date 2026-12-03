@@ -26,6 +26,84 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
     Optional<Aula> findByIdAndPacienteAtivoTrue(Long id);
 
     /**
+     * {@code SELECT} das listagens projetadas no {@link AulaResponseDTO}, sem o {@code WHERE}. A posição no pacote
+     * (#275) é contada por subconsultas correlacionadas sobre as aulas do mesmo pagamento, em ordem de data e id: as
+     * listagens já são limitadas pelo período ou pela página.
+     */
+    String PROJECAO_RESPOSTA =
+            """
+            SELECT new com.carlesso.pilatesapi.dto.AulaResponseDTO(
+                    a.id,
+                    paciente.id,
+                    paciente.nome,
+                    profissional.id,
+                    profissional.nome,
+                    a.pagamento.id,
+                    a.data,
+                    a.horario,
+                    a.realizada,
+                    a.feriado,
+                    a.reservada,
+                    sessao.id,
+                    CASE WHEN evolucao.id IS NOT NULL THEN true ELSE false END,
+                    a.statusConfirmacao,
+                    a.desfechoAusencia,
+                    a.confirmacaoObservacao,
+                    a.confirmacaoPor,
+                    a.confirmacaoEm,
+                    a.reposicao,
+                    paciente.telefone,
+                    (SELECT COUNT(anterior) FROM Aula anterior
+                     WHERE anterior.pagamento.id = a.pagamento.id
+                       AND (anterior.data < a.data OR (anterior.data = a.data AND anterior.id <= a.id))),
+                    (SELECT COUNT(doPacote) FROM Aula doPacote WHERE doPacote.pagamento.id = a.pagamento.id))
+            FROM Aula a
+            JOIN a.paciente paciente
+            LEFT JOIN a.profissional profissional
+            LEFT JOIN SessaoPilates sessao ON sessao.aula = a
+            LEFT JOIN EvolucaoSessao evolucao ON evolucao.sessao = sessao
+            """;
+
+    /**
+     * Posição de cada aula no pacote do pagamento dela (#275), para as respostas montadas a partir da entidade. Mesma
+     * conta do {@link #PROJECAO_RESPOSTA}.
+     */
+    @Query(
+            """
+            SELECT a.id AS aulaId,
+                   (SELECT COUNT(anterior) FROM Aula anterior
+                    WHERE anterior.pagamento.id = a.pagamento.id
+                      AND (anterior.data < a.data OR (anterior.data = a.data AND anterior.id <= a.id))) AS numero,
+                   (SELECT COUNT(doPacote) FROM Aula doPacote WHERE doPacote.pagamento.id = a.pagamento.id) AS total
+            FROM Aula a
+            WHERE a.id IN :ids
+            """)
+    List<PosicaoNoPacoteProjection> findPosicoesNoPacote(@Param("ids") Collection<Long> ids);
+
+    interface PosicaoNoPacoteProjection {
+        Long getAulaId();
+
+        Long getNumero();
+
+        Long getTotal();
+    }
+
+    /**
+     * Ausências justificadas ainda não remarcadas (#275), de pacientes ativos, da mais antiga para a mais nova. Sai da
+     * lista ao ser remarcada, quando volta a {@code PENDENTE} com {@code reposicao = true}.
+     */
+    @Query(
+            PROJECAO_RESPOSTA
+                    + """
+            WHERE a.statusConfirmacao = com.carlesso.pilatesapi.entity.enums.StatusConfirmacao.NAO_VEM
+              AND a.desfechoAusencia = com.carlesso.pilatesapi.entity.enums.DesfechoAusencia.REPOSICAO
+              AND paciente.ativo = true
+              AND (:pacienteId IS NULL OR paciente.id = :pacienteId)
+            ORDER BY a.data, a.horario NULLS LAST, a.id
+            """)
+    List<AulaResponseDTO> findReposicoesPendentes(@Param("pacienteId") Long pacienteId);
+
+    /**
      * Aulas ainda não realizadas de pacientes ativos no intervalo (datas inclusivas), candidatas à marcação de feriado
      * (#244). A aula de paciente inativo fica de fora: marcada, ela entraria como realizada nas séries que não filtram
      * paciente ativo e voltaria realizada numa reativação.
@@ -46,26 +124,8 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
      */
     @Query(
             value =
-                    """
-                    SELECT new com.carlesso.pilatesapi.dto.AulaResponseDTO(
-                            a.id,
-                            paciente.id,
-                            paciente.nome,
-                            profissional.id,
-                            profissional.nome,
-                            a.pagamento.id,
-                            a.data,
-                            a.horario,
-                            a.realizada,
-                            a.feriado,
-                            a.reservada,
-                            sessao.id,
-                            CASE WHEN evolucao.id IS NOT NULL THEN true ELSE false END)
-                    FROM Aula a
-                    JOIN a.paciente paciente
-                    LEFT JOIN a.profissional profissional
-                    LEFT JOIN SessaoPilates sessao ON sessao.aula = a
-                    LEFT JOIN EvolucaoSessao evolucao ON evolucao.sessao = sessao
+                    PROJECAO_RESPOSTA
+                            + """
                     WHERE paciente.id = :pacienteId
                       AND paciente.ativo = true
                     """,
@@ -103,26 +163,8 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
      * as junções não multiplicam linhas e não geram uma consulta por aula.
      */
     @Query(
-            """
-            SELECT new com.carlesso.pilatesapi.dto.AulaResponseDTO(
-                    a.id,
-                    paciente.id,
-                    paciente.nome,
-                    profissional.id,
-                    profissional.nome,
-                    a.pagamento.id,
-                    a.data,
-                    a.horario,
-                    a.realizada,
-                    a.feriado,
-                    a.reservada,
-                    sessao.id,
-                    CASE WHEN evolucao.id IS NOT NULL THEN true ELSE false END)
-            FROM Aula a
-            JOIN a.paciente paciente
-            LEFT JOIN a.profissional profissional
-            LEFT JOIN SessaoPilates sessao ON sessao.aula = a
-            LEFT JOIN EvolucaoSessao evolucao ON evolucao.sessao = sessao
+            PROJECAO_RESPOSTA
+                    + """
             WHERE a.data BETWEEN :inicio AND :fim
               AND paciente.ativo = true
               AND (:profissionalId IS NULL OR profissional.id = :profissionalId)
@@ -142,7 +184,8 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
      * {@code (de, ate)}. Os limites nulos abrem a janela naquele lado — é o caso de uma aula perto da meia-noite, em que
      * subtrair ou somar a duração daria a volta no relógio. A própria aula é excluída por {@code aulaId}, e aulas de
      * paciente inativo não ocupam vaga. O {@code cast} tipa o parâmetro no {@code IS NULL}: sem ele o PostgreSQL não
-     * infere o tipo de um {@code LocalTime} nulo e recusa a consulta.
+     * infere o tipo de um {@code LocalTime} nulo e recusa a consulta. A aula de quem avisou que não vem (#275) libera a
+     * vaga para encaixe, com qualquer desfecho.
      */
     @Query(
             """
@@ -155,6 +198,7 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
               AND (cast(:ate as LocalTime) IS NULL OR a.horario < :ate)
               AND a.id <> :aulaId
               AND a.paciente.ativo = true
+              AND a.statusConfirmacao <> com.carlesso.pilatesapi.entity.enums.StatusConfirmacao.NAO_VEM
             """)
     long countConcorrentesDoProfissional(
             @Param("profissionalId") Long profissionalId,
@@ -176,14 +220,17 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
     /**
      * Contadores das aulas de cada pagamento para o {@code PagamentoResponseDTO} (#243): quantas já foram realizadas
      * (inclui as de feriado e as reservadas) e quantas estão sem profissional — as ainda por realizar e as de feriado ou
-     * reservadas, que geram repasse e por isso ainda aceitam a atribuição (#244, #263). Uma consulta para a página toda.
+     * reservadas, que geram repasse e por isso ainda aceitam a atribuição (#244, #263), e as de ausência (#275). Uma
+     * consulta para a página toda.
      */
     @Query(
             """
             SELECT a.pagamento.id AS pagamentoId,
                    SUM(CASE WHEN a.realizada = true THEN 1 ELSE 0 END) AS realizadas,
                    SUM(CASE WHEN a.profissional IS NULL
-                                 AND (a.realizada = false OR a.feriado = true OR a.reservada = true)
+                                 AND (a.realizada = false OR a.feriado = true OR a.reservada = true
+                                      OR a.statusConfirmacao
+                                         = com.carlesso.pilatesapi.entity.enums.StatusConfirmacao.NAO_VEM)
                             THEN 1 ELSE 0 END) AS semProfissional
             FROM Aula a
             WHERE a.pagamento.id IN :ids
@@ -376,8 +423,8 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
      * do paciente no mesmo dia tenha. A aula sem vínculo — anterior à #246, ou que a V50 não conseguiu vincular — cai
      * para a correspondência por paciente + data, contra as sessões avulsas: uma sessão vinculada a outra aula é dela.
      * Vale só a evolução estruturada ({@code EvolucaoSessao}), não o campo legado {@code sessoes_pilates.evolucao}.
-     * Inclui paciente inativo e aula sem profissional; exclui a de feriado (#244) e a reservada (#263), que não tiveram
-     * atendimento; ordena por
+     * Inclui paciente inativo e aula sem profissional; exclui a de feriado (#244), a reservada (#263) e a de quem avisou
+     * que não vem (#275), que não tiveram atendimento; ordena por
      * data, horário (sem horário por último) e paciente.
      */
     @Query(
@@ -388,6 +435,7 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
             FROM Aula a JOIN a.paciente pa LEFT JOIN a.profissional pr
             LEFT JOIN SessaoPilates vinculada ON vinculada.aula = a
             WHERE a.realizada = true AND a.feriado = false AND a.reservada = false
+              AND a.statusConfirmacao <> com.carlesso.pilatesapi.entity.enums.StatusConfirmacao.NAO_VEM
               AND a.data BETWEEN :inicio AND :fim
               AND NOT EXISTS (
                   SELECT 1 FROM EvolucaoSessao e JOIN e.sessao s

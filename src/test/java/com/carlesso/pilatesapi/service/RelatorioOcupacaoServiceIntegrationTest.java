@@ -6,6 +6,7 @@ import com.carlesso.pilatesapi.config.AgendaProperties;
 import com.carlesso.pilatesapi.dto.RelatorioOcupacaoDTO;
 import com.carlesso.pilatesapi.dto.RelatorioOcupacaoDTO.Celula;
 import com.carlesso.pilatesapi.entity.Aula;
+import com.carlesso.pilatesapi.entity.BloqueioAgenda;
 import com.carlesso.pilatesapi.entity.DisponibilidadeProfissional;
 import com.carlesso.pilatesapi.entity.ListaEspera;
 import com.carlesso.pilatesapi.entity.Paciente;
@@ -17,6 +18,7 @@ import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
 import com.carlesso.pilatesapi.entity.enums.TipoContrato;
 import com.carlesso.pilatesapi.entity.enums.TipoPagamento;
 import com.carlesso.pilatesapi.repository.AulaRepository;
+import com.carlesso.pilatesapi.repository.BloqueioAgendaRepository;
 import com.carlesso.pilatesapi.repository.DisponibilidadeProfissionalRepository;
 import com.carlesso.pilatesapi.repository.ListaEsperaRepository;
 import com.carlesso.pilatesapi.repository.ProfissionalRepository;
@@ -64,6 +66,9 @@ class RelatorioOcupacaoServiceIntegrationTest extends PostgresTestcontainerSuppo
     ProfissionalRepository profissionalRepository;
 
     @Autowired
+    BloqueioAgendaRepository bloqueioRepository;
+
+    @Autowired
     TestEntityManager entityManager;
 
     RelatorioOcupacaoService service;
@@ -85,6 +90,7 @@ class RelatorioOcupacaoServiceIntegrationTest extends PostgresTestcontainerSuppo
                 listaEsperaRepository,
                 disponibilidadeRepository,
                 profissionalRepository,
+                bloqueioRepository,
                 new AgendaProperties(60, 3),
                 relogio);
         montarMassa();
@@ -208,6 +214,33 @@ class RelatorioOcupacaoServiceIntegrationTest extends PostgresTestcontainerSuppo
 
         assertThat(vazia.celulas()).isEmpty();
         assertThat(vazia.totais()).isEqualTo(new RelatorioOcupacaoDTO.Totais(0, 0, 0, 0, 0));
+    }
+
+    @Test
+    void agendaDoProfissionalBloqueadaNoHorario_naoOfereceVaga_nemSomaCapacidade() {
+        // Paula bloqueia toda segunda das 08:00 às 09:00, sem motivo e sem fim (#274); a Ana não é afetada.
+        BloqueioAgenda bloqueio = new BloqueioAgenda();
+        bloqueio.setDataInicio(SEGUNDA.minusWeeks(2));
+        bloqueio.setHoraInicio(OITO);
+        bloqueio.setHoraFim(NOVE);
+        bloqueio.setProfissional(entityManager.find(Profissional.class, paula.getId()));
+        bloqueio.setDiasSemana(java.util.Set.of(DayOfWeek.MONDAY));
+        entityManager.persist(bloqueio);
+        entityManager.flush();
+
+        RelatorioOcupacaoDTO relatorio = service.gerar(null, null);
+        Celula paulaSegunda = celula(relatorio, SEGUNDA, OITO, paula);
+        Celula anaSegunda = celula(relatorio, SEGUNDA, OITO, ana);
+        Celula paulaTerca = celula(relatorio, TERCA, NOVE, paula);
+
+        assertThat(paulaSegunda.bloqueada()).isTrue();
+        assertThat(paulaSegunda.vagas()).isZero();
+        assertThat(paulaSegunda.ocupacao()).isEqualTo(2);
+        assertThat(anaSegunda.bloqueada()).isFalse();
+        assertThat(paulaTerca.bloqueada()).isFalse();
+        // Sem o bloqueio: capacidade 9 e vagas 3 (ver totais_...). A célula da Paula sai das duas contas.
+        assertThat(relatorio.totais().capacidade()).isEqualTo(6);
+        assertThat(relatorio.totais().vagas()).isEqualTo(2);
     }
 
     private void montarMassa() {

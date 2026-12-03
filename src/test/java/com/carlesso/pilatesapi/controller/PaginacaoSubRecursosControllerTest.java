@@ -13,6 +13,7 @@ import com.carlesso.pilatesapi.dto.AulaResponseDTO;
 import com.carlesso.pilatesapi.service.AtendimentoService;
 import com.carlesso.pilatesapi.service.AulaService;
 import com.carlesso.pilatesapi.service.AvaliacaoFisioterapeuticaService;
+import com.carlesso.pilatesapi.service.ConfirmacaoAulaService;
 import com.carlesso.pilatesapi.service.ContatoCobrancaService;
 import com.carlesso.pilatesapi.service.CustomUserDetailsService;
 import com.carlesso.pilatesapi.service.JwtService;
@@ -76,6 +77,9 @@ class PaginacaoSubRecursosControllerTest {
 
     @MockitoBean
     PagamentoService pagamentoService;
+
+    @MockitoBean
+    ConfirmacaoAulaService confirmacaoService;
 
     @MockitoBean
     ContatoCobrancaService contatoCobrancaService;

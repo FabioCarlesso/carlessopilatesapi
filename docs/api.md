@@ -82,7 +82,8 @@ da tabela abaixo. Rota que o
 | `/aulas/{id}/atendimento` (#246: agenda e prontuário juntos) | ✓ | | |
 | `/pacientes/{id}/pontos-dor` (#249: histórico de prontuário debaixo de `/pacientes`) | ✓ | | |
 | `/pacientes/{id}/prontuario/pdf` (#250) | ✓ | | |
-| `GET /bloqueios` | ✓ | ✓ | ✓ |
+| `GET /bloqueios` (e `/ocorrencias`) | ✓ | ✓ | ✓ |
+| Escrita em `/bloqueios` de **profissional** (#274; o `PROFISSIONAL` só na própria agenda) | ✓ | ✓ | |
 | `/planos`, `/pagamentos` (exceto as rotas só de `ADMIN`) | | ✓ | ✓ |
 | `/api/relatorios/pacientes` (JSON, PDF e XLSX) | | ✓ | |
 | `/api/relatorios/frequencia` (JSON e XLSX) | | ✓ | |
@@ -94,8 +95,8 @@ da tabela abaixo. Rota que o
 | `/dashboard/resumo` | ✓ | ✓ | ✓ |
 | `/users/me`, `/users/me/senha`, `/users/me/preferencias` | ✓ | ✓ | ✓ |
 
-Só de `ADMIN`: `/users/**` (exceto `/users/me*`), `/admin/**`, `/actuator/**` além de health/info, escrita em
-`/bloqueios`, `/profissionais` e `/disponibilidades` (inclusive `POST /profissionais/{id}/disponibilidades`), `GET /pagamentos`, `GET /pagamentos/xlsx`, `/pagamentos/{id}/cobrancas`, `/pagamentos/{id}/correcao`, `/pagamentos/{id}/correcoes`, `/api/relatorios/aulas-sem-evolucao`, `/dashboard/indicadores` e
+Só de `ADMIN`: `/users/**` (exceto `/users/me*`), `/admin/**`, `/actuator/**` além de health/info, escrita de
+bloqueio do estúdio em `/bloqueios`, escrita em `/profissionais` e `/disponibilidades` (inclusive `POST /profissionais/{id}/disponibilidades`), `GET /pagamentos`, `GET /pagamentos/xlsx`, `/pagamentos/{id}/cobrancas`, `/pagamentos/{id}/correcao`, `/pagamentos/{id}/correcoes`, `/api/relatorios/aulas-sem-evolucao`, `/dashboard/indicadores` e
 `/dashboard/aulas-por-profissional`. `PACIENTE` só acessa `/users/me*` até o portal do paciente existir.
 
 O cadastro de usuários é restrito a administradores (`POST /users`); não há registro público. Em desenvolvimento, use um dos [usuários de seed](banco-de-dados.md#usuários-de-seed-perfil-dev); em produção, o admin inicial criado a partir de `APP_INITIAL_ADMIN_*`.
@@ -410,6 +411,8 @@ GET /pagamentos/xlsx?status=PENDENTE&vencimentoDe=2026-11-25&vencimentoAte=2026-
 | `PATCH` | `/aulas/{id}/converter-reserva` | Converter aula reservada em aula normal e criar a cobrança complementar (#263; `ADMIN`, `RECEPCAO`, `FINANCEIRO`; corpo opcional `valorComplemento`) |
 | `POST` | `/aulas/{id}/atendimento` | Registrar o atendimento da aula: sessão vinculada, realização e evolução opcional (corpo opcional) |
 | `GET` | `/aulas/{id}/atendimento` | Buscar o atendimento da aula (aula, sessão e evolução) |
+| `PATCH` | `/aulas/{id}/confirmacao` | Registrar confirmação ou ausência, com desfecho (#275; `ADMIN`, `RECEPCAO`; corpo) |
+| `GET` | `/aulas/reposicoes-pendentes` | Ausências justificadas ainda não remarcadas (#275); filtro `pacienteId` |
 
 Toda aula na resposta traz `feriado` (#244): `true` quando um bloqueio `FERIADO` de dia inteiro a marcou, sempre com
 `realizada: true`. Serve para a tela distinguir a aula de feriado de uma realizada com atendimento. Remarcar para uma
@@ -419,6 +422,32 @@ Toda aula na resposta — inclusive a agenda (`GET /aulas`), as listagens por pa
 escrita — traz também `sessaoId` e `temEvolucao` (#246): a sessão do atendimento vinculada à aula (`null` sem
 atendimento) e se ela já tem evolução (`false` sem sessão). A tela usa os dois para mostrar "evoluir" ou "ver
 evolução" sem uma chamada por aula.
+
+Desde a #275, toda aula na resposta traz também:
+
+- a confirmação: `statusConfirmacao` (`PENDENTE`, `CONFIRMADA` ou `NAO_VEM`), `desfechoAusencia` (`REALIZADA` ou
+  `REPOSICAO`, só no `NAO_VEM`), `confirmacaoObservacao`, `confirmacaoPor` (e-mail) e `confirmacaoEm`;
+- `reposicao`: a aula é a reposição de uma ausência justificada, já remarcada;
+- `pacienteTelefone`, para o botão de WhatsApp da confirmação;
+- `numeroNoPacote` e `aulasPacote`, o "1/4" da planilha: a posição da aula entre as aulas do mesmo pagamento, em
+  ordem de data, e quantas aulas o pagamento tem. São calculados, e a posição muda se uma aula for remarcada para
+  depois de outra.
+
+### Confirmação e ausência
+
+`PATCH /aulas/{id}/confirmacao` com `{"status": "NAO_VEM", "desfecho": "REPOSICAO", "observacao": "Filho doente"}`
+devolve a aula atualizada. As regras dos desfechos estão em
+[regras de negócio](regras-de-negocio.md#confirmação-e-ausência-da-aula).
+
+- `400`: `status` ausente, `NAO_VEM` sem `desfecho`, `desfecho` com outro status, ou `observacao` acima de 200
+  caracteres.
+- `404`: aula inexistente ou de paciente inativo.
+- `409`: aula de feriado ou reservada; `NAO_VEM` em aula com atendimento vinculado ou já realizada por outro motivo;
+  ou aula alterada por outra operação simultânea (`concurrent-modification`).
+- Só `ADMIN` e `RECEPCAO`. O `PROFISSIONAL` vê a confirmação na aula, mas não marca.
+
+`GET /aulas/reposicoes-pendentes` (`pacienteId` opcional) lista as aulas `NAO_VEM` + `REPOSICAO` de pacientes ativos,
+da mais antiga para a mais nova. Remarcar a aula a tira da lista.
 
 ### Atendimento
 
@@ -447,6 +476,7 @@ realização da aula, profissional) estão em
 - `404`: aula inexistente ou de paciente inativo, profissional inexistente; no `GET`, também a aula sem atendimento.
 - `409`: a sessão da aula já tem evolução e o corpo traz outra (edite por `PUT /evolucoes-sessao/{id}`), a sessão
   vinculada está cancelada, ou outro atendimento da mesma aula foi registrado ao mesmo tempo.
+- `409` também se o paciente avisou que não vem (#275): desfaça a ausência antes.
 - `422`: aula de feriado ou profissional inativo.
 - Só `ADMIN` e `PROFISSIONAL` (ver [Autorização por papel](#autorização-por-papel)).
 
@@ -459,6 +489,8 @@ ausente ou `null`, a aula mantém o horário que já tinha. A nova data **não**
 
 - `409` se a aula já foi realizada, se o paciente já tem aula na data de destino (mensagem cita a data), ou se o
   profissional atribuído não tem vaga no novo dia e horário (ver [Capacidade por horário](#capacidade-por-horário)).
+- A confirmação volta a `PENDENTE` (#275). A aula pendente de reposição passa a ser a reposição (`reposicao: true`)
+  e não pode cair num dia de aula do plano depois do `periodoFim` do pagamento (`409`): esse dia é do pacote seguinte.
 - `400` se `data` for omitida ou vier `null`: o corpo traz `data` na lista `campos`, apontando o campo culpado.
 - `400` também se `data` vier em formato não-ISO (`"20/02/2025"`), mas **sem** `campos` — aí o corpo é o genérico
   `detail` `"Corpo da requisição inválido ou malformado"` (`type` `bad-request`). A desserialização falha antes da Bean Validation, e esse
@@ -490,6 +522,7 @@ menos que isso. Atribuir o profissional (`PATCH /aulas/{id}/profissional`) ou re
 profissional para um horário lotado retorna `409` com `type` `conflict` e a ocupação na mensagem.
 
 - Aula sem horário ou sem profissional não entra na conta e não é conferida.
+- Aula de quem avisou que não vem (#275) não ocupa vaga, com qualquer desfecho.
 - Reatribuir o profissional que a aula já tem retorna `200` sem conferir a capacidade.
 - `PATCH /aulas/{id}/realizar` com `profissionalId` **não** confere a capacidade: a rota registra uma aula que já
   aconteceu, e recusá-la obrigaria a lançar o profissional errado, corrompendo o repasse.
@@ -498,11 +531,12 @@ profissional para um horário lotado retorna `409` com `type` `conflict` e a ocu
 
 | Método | Endpoint | Descrição |
 |---|---|---|
-| `POST` | `/bloqueios` | Cadastrar bloqueio (feriado, manutenção, evento) — exige `ADMIN` |
-| `GET` | `/bloqueios` | Listar bloqueios que intersectam o período (`inicio`, `fim`) |
+| `POST` | `/bloqueios` | Cadastrar bloqueio do estúdio (feriado, manutenção, evento) ou da agenda de um profissional (#274) |
+| `GET` | `/bloqueios` | Listar bloqueios que intersectam o período (`inicio`, `fim`, `profissionalId` opcional) |
+| `GET` | `/bloqueios/ocorrencias` | Um item por dia bloqueado no período, com a recorrência já expandida (#274) |
 | `GET` | `/bloqueios/{id}` | Buscar bloqueio por ID |
-| `PUT` | `/bloqueios/{id}` | Atualizar bloqueio (substituição completa) — exige `ADMIN` |
-| `DELETE` | `/bloqueios/{id}` | Excluir bloqueio permanentemente — exige `ADMIN` |
+| `PUT` | `/bloqueios/{id}` | Atualizar bloqueio (substituição completa; encerrar recorrência = informar `dataFim`) |
+| `DELETE` | `/bloqueios/{id}` | Excluir bloqueio permanentemente |
 
 O bloqueio **avisa, não impede**: não recusa a geração automática de aulas nem o agendamento de sessões. A exceção é
 o feriado (#244): `tipo` (`FERIADO` ou `OUTRO`, ausente = `OUTRO`) vai no corpo e na resposta, e um `FERIADO` sem
@@ -513,16 +547,26 @@ nada ali — a decisão continua com quem opera, porque exceções (a turma que 
 - `horaInicio`/`horaFim` ausentes bloqueiam o dia inteiro e a resposta traz `diaInteiro: true`; presentes, bloqueiam
   a faixa em cada dia do período. Mandar só uma das duas retorna `400`, assim como `horaFim` não posterior a
   `horaInicio` — nesses casos o corpo é um `bad-request`, sem `campos`, por serem regras entre campos.
-- `motivo` ausente, em branco ou acima de 200 caracteres, e `dataInicio`/`dataFim` ausentes, retornam `400` com
-  `campos` apontando o campo culpado.
+- `profissionalId` (#274) restringe o bloqueio à agenda desse profissional (`404` se não existir); ausente, o bloqueio é
+  do estúdio. `diasSemana` (nomes de `DayOfWeek`, ex.: `["TUESDAY","THURSDAY"]`) torna o bloqueio semanal; só então
+  `dataFim` pode faltar (sem fim). A resposta traz `profissionalId`, `profissionalNome`, `diasSemana` (de segunda a
+  domingo) e `recorrente`.
+- `motivo` acima de 200 caracteres e `dataInicio` ausente retornam `400` com `campos`. Regras entre campos retornam
+  `400` sem `campos`: `motivo` ausente ou em branco no bloqueio do estúdio (no de profissional é opcional), `dataFim`
+  ausente no bloqueio avulso, e `FERIADO` com `profissionalId` ou `diasSemana`.
 - `dataFim` anterior a `dataInicio` retorna `400`; iguais é válido (feriado de um dia).
 - `GET /bloqueios` exige período obrigatório e fechado, como `GET /aulas`, mas com teto de **366 dias** em vez dos 92
   da agenda: feriados são conferidos para o ano inteiro de uma vez, e o volume que justifica o teto curto da agenda
   não existe aqui. Retorna também os bloqueios que começam antes de `inicio` ou terminam depois de `fim` — férias
   coletivas de 20/12 a 05/01 aparecem na consulta de janeiro. Período sem bloqueios retorna `200` com lista vazia.
 - `PUT` substitui o registro inteiro: omitir a faixa de horário devolve o bloqueio para dia inteiro.
-- Escrita exige `ADMIN` (`403` caso contrário); a leitura é liberada a toda a equipe, para que as telas de agenda e
-  de sessão da recepção consigam exibir o aviso.
+- `GET /bloqueios/ocorrencias?inicio=&fim=[&profissionalId=]` (#274): um item por dia bloqueado (`bloqueioId`,
+  `data`, `horaInicio`, `horaFim`, `diaInteiro`, `profissionalId`, `profissionalNome`, `motivo`, `tipo`,
+  `recorrente`), ordenado por data e hora. Com `profissionalId`, inclui os bloqueios do estúdio. Mesmo limite de
+  período de `GET /bloqueios`.
+- A leitura é liberada a toda a equipe, para que as telas de agenda e de sessão exibam o aviso. Escrita (#274): bloqueio
+  do estúdio só `ADMIN`; bloqueio de profissional, `ADMIN`, `RECEPCAO` ou o próprio `PROFISSIONAL` (só a agenda
+  dele). No `PUT`, a regra vale para o bloqueio antes e depois da edição. `403` caso contrário.
 
 ## Sessões de Pilates/Fisioterapia
 

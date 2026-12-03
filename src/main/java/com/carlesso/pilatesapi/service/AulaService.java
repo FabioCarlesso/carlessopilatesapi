@@ -12,6 +12,7 @@ import com.carlesso.pilatesapi.exception.BusinessException;
 import com.carlesso.pilatesapi.exception.ConflictException;
 import com.carlesso.pilatesapi.exception.ResourceNotFoundException;
 import com.carlesso.pilatesapi.repository.AulaRepository;
+import com.carlesso.pilatesapi.repository.AulaRepository.PosicaoNoPacoteProjection;
 import com.carlesso.pilatesapi.repository.BloqueioAgendaRepository;
 import com.carlesso.pilatesapi.repository.DisponibilidadeProfissionalRepository;
 import com.carlesso.pilatesapi.repository.ProfissionalRepository;
@@ -404,6 +405,7 @@ public class AulaService {
         if (aula.isRealizada()) {
             throw new ConflictException("Aula já foi marcada como realizada");
         }
+        exigirSemAusencia(aula);
         marcarRealizada(aula, resolverProfissional(profissionalId));
         return resposta(aula);
     }
@@ -425,11 +427,12 @@ public class AulaService {
         // A aula de feriado é realizada sem atendimento: o profissional define só quem recebe o repasse (#244), então a
         // troca continua aberta e não disputa vaga no horário. A reservada (#263) também aceita a troca, mas, como
         // guarda o horário do paciente, continua disputando a vaga.
-        if (aula.isRealizada() && !aula.isFeriado() && !aula.isReservada()) {
+        // A ausência sem justificativa (#275) é realizada sem atendimento, como a de feriado, e libera a vaga.
+        if (aula.isRealizada() && !aula.isFeriado() && !aula.isReservada() && !aula.isAusenciaRealizada()) {
             throw new ConflictException("Aula já realizada não pode ter o profissional alterado");
         }
         Profissional profissional = resolverProfissional(profissionalId);
-        if (aula.isFeriado()) {
+        if (aula.isFeriado() || aula.isNaoVem()) {
             aula.setProfissional(profissional);
             return resposta(aula);
         }
@@ -468,6 +471,10 @@ public class AulaService {
         if (!mudaData && Objects.equals(horario, aula.getHorario())) {
             return resposta(aula);
         }
+        boolean reposicao = aula.isPendenteDeReposicao();
+        if (reposicao) {
+            exigirDataLivreDoProximoPacote(aula, novaData);
+        }
         // Só a troca de dia pode colidir com a (paciente_id, data): mudar a hora no mesmo dia mantém a própria aula.
         if (mudaData && aulaRepository.existsByPacienteAndData(aula.getPaciente(), novaData)) {
             throw new ConflictException(conflitoDeData(novaData));
@@ -485,6 +492,13 @@ public class AulaService {
         }
         aula.setData(novaData);
         aula.setHorario(horario);
+        // A confirmação era do dia e do horário antigos (#275): a aula remarcada precisa ser confirmada de novo, e a
+        // pendente de reposição passa a ser a reposição.
+        if (reposicao) {
+            aula.marcarComoReposicao();
+        } else {
+            aula.reiniciarConfirmacao();
+        }
         feriado.ifPresent(b -> marcarFeriado(aula, b));
         // A sessão vinculada (#246) é o registro clínico desta aula: a data e o horário dela acompanham a remarcação.
         // Só a aula pendente chega aqui, então só a sessão vinculada pela V50, ainda agendada, é movida.
@@ -544,6 +558,36 @@ public class AulaService {
     }
 
     /**
+     * A reposição não pode cair num dia de aula do plano depois do fim do pacote (#275): esse dia é do pacote seguinte,
+     * e a geração das aulas dele contaria a data como já usada ({@code existsByPacienteAndData}), tirando uma aula do
+     * paciente — a reposição contada em dobro. Outro dia da semana, ou qualquer dia com o plano encerrado, é livre.
+     */
+    private static void exigirDataLivreDoProximoPacote(Aula aula, LocalDate novaData) {
+        Pagamento pagamento = aula.getPagamento();
+        Plano plano = pagamento.getPlano();
+        if (plano == null || !plano.isAtivo() || plano.getDiasSemana() == null || pagamento.getPeriodoFim() == null) {
+            return;
+        }
+        if (novaData.isAfter(pagamento.getPeriodoFim()) && plano.getDiasSemana().contains(novaData.getDayOfWeek())) {
+            throw new ConflictException(
+                    "A reposição não pode cair em %s: é dia de aula do próximo pacote do plano. Escolha outro dia"
+                            .formatted(novaData));
+        }
+    }
+
+    /**
+     * A aula de quem avisou que não vem (#275) não é realizada nem atendida pela rota normal: a ausência é desfeita
+     * por {@code PATCH /aulas/{id}/confirmacao}, e a pendente de reposição é remarcada.
+     */
+    public static void exigirSemAusencia(Aula aula) {
+        if (aula.isNaoVem()) {
+            throw new ConflictException(
+                    "O paciente avisou que não vem: desfaça a ausência (PATCH /aulas/{id}/confirmacao) ou remarque a"
+                            + " aula");
+        }
+    }
+
+    /**
      * A aula reservada (#263) não teve atendimento e guarda o horário do paciente ausente: realizá-la ou remarcá-la
      * exige convertê-la antes, o que gera a cobrança da diferença.
      */
@@ -582,13 +626,21 @@ public class AulaService {
                                 aulas.stream().map(Aula::getId).toList())
                         .stream()
                         .collect(Collectors.toMap(AtendimentoDaAulaProjection::getAulaId, Function.identity()));
+        Map<Long, PosicaoNoPacoteProjection> posicoes =
+                aulaRepository
+                        .findPosicoesNoPacote(aulas.stream().map(Aula::getId).toList())
+                        .stream()
+                        .collect(Collectors.toMap(PosicaoNoPacoteProjection::getAulaId, Function.identity()));
         return aulas.stream()
                 .map(aula -> {
                     AtendimentoDaAulaProjection atendimento = atendimentos.get(aula.getId());
-                    return atendimento == null
-                            ? AulaResponseDTO.from(aula, null, false)
-                            : AulaResponseDTO.from(
-                                    aula, atendimento.getSessaoId(), Boolean.TRUE.equals(atendimento.getTemEvolucao()));
+                    PosicaoNoPacoteProjection posicao = posicoes.get(aula.getId());
+                    return AulaResponseDTO.from(
+                            aula,
+                            atendimento != null ? atendimento.getSessaoId() : null,
+                            atendimento != null && Boolean.TRUE.equals(atendimento.getTemEvolucao()),
+                            posicao != null ? posicao.getNumero() : null,
+                            posicao != null ? posicao.getTotal() : null);
                 })
                 .toList();
     }

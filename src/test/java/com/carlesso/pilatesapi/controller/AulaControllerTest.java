@@ -14,9 +14,12 @@ import com.carlesso.pilatesapi.dto.AtendimentoRequestDTO;
 import com.carlesso.pilatesapi.dto.AtendimentoResponseDTO;
 import com.carlesso.pilatesapi.dto.AulaProfissionalRequestDTO;
 import com.carlesso.pilatesapi.dto.AulaResponseDTO;
+import com.carlesso.pilatesapi.dto.ConfirmacaoAulaRequestDTO;
 import com.carlesso.pilatesapi.dto.ConversaoReservaResponseDTO;
 import com.carlesso.pilatesapi.dto.PagamentoResponseDTO;
 import com.carlesso.pilatesapi.dto.SessaoPilatesResponseDTO;
+import com.carlesso.pilatesapi.entity.enums.DesfechoAusencia;
+import com.carlesso.pilatesapi.entity.enums.StatusConfirmacao;
 import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
 import com.carlesso.pilatesapi.entity.enums.StatusSessao;
 import com.carlesso.pilatesapi.entity.enums.TipoCobranca;
@@ -26,6 +29,7 @@ import com.carlesso.pilatesapi.exception.ConflictException;
 import com.carlesso.pilatesapi.exception.ResourceNotFoundException;
 import com.carlesso.pilatesapi.service.AtendimentoService;
 import com.carlesso.pilatesapi.service.AulaService;
+import com.carlesso.pilatesapi.service.ConfirmacaoAulaService;
 import com.carlesso.pilatesapi.service.CustomUserDetailsService;
 import com.carlesso.pilatesapi.service.JwtService;
 import com.carlesso.pilatesapi.service.PagamentoService;
@@ -39,6 +43,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -62,6 +68,9 @@ class AulaControllerTest {
 
     @MockitoBean
     PagamentoService pagamentoService;
+
+    @MockitoBean
+    ConfirmacaoAulaService confirmacaoService;
 
     @MockitoBean
     JwtService jwtService;
@@ -584,5 +593,89 @@ class AulaControllerTest {
                 .thenThrow(new ResourceNotFoundException("Aula sem atendimento registrado: 1"));
 
         mockMvc.perform(get("/aulas/1/atendimento")).andExpect(status().isNotFound());
+    }
+
+    private static final Authentication RECEPCAO =
+            new UsernamePasswordAuthenticationToken("recepcao@carlessopilates.com", null, List.of());
+
+    @Test
+    void confirmar_naoVemComDesfecho_repassaPedidoEAutorAoService() throws Exception {
+        var pedido =
+                new ConfirmacaoAulaRequestDTO(StatusConfirmacao.NAO_VEM, DesfechoAusencia.REPOSICAO, "Filho doente");
+        when(confirmacaoService.confirmar(1L, pedido, "recepcao@carlessopilates.com"))
+                .thenReturn(aulaResponse(false));
+
+        mockMvc.perform(patch("/aulas/1/confirmacao")
+                        .principal(RECEPCAO)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"NAO_VEM\",\"desfecho\":\"REPOSICAO\",\"observacao\":\"Filho doente\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.statusConfirmacao").value("PENDENTE"));
+    }
+
+    @Test
+    void confirmar_semStatus_retorna400SemChamarService() throws Exception {
+        mockMvc.perform(patch("/aulas/1/confirmacao")
+                        .principal(RECEPCAO)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"desfecho\":\"REALIZADA\"}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(confirmacaoService);
+    }
+
+    @Test
+    void confirmar_observacaoLonga_retorna400() throws Exception {
+        mockMvc.perform(patch("/aulas/1/confirmacao")
+                        .principal(RECEPCAO)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"CONFIRMADA\",\"observacao\":\"" + "x".repeat(201) + "\"}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(confirmacaoService);
+    }
+
+    @Test
+    void confirmar_regraCruzadaRecusada_retorna400() throws Exception {
+        when(confirmacaoService.confirmar(eq(1L), any(), any()))
+                .thenThrow(new IllegalArgumentException("desfecho é obrigatório quando o paciente não vem"));
+
+        mockMvc.perform(patch("/aulas/1/confirmacao")
+                        .principal(RECEPCAO)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"NAO_VEM\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("desfecho")));
+    }
+
+    @Test
+    void confirmar_aulaDeFeriado_retorna409() throws Exception {
+        when(confirmacaoService.confirmar(eq(1L), any(), any()))
+                .thenThrow(new ConflictException("Aula de feriado não tem confirmação"));
+
+        mockMvc.perform(patch("/aulas/1/confirmacao")
+                        .principal(RECEPCAO)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"CONFIRMADA\"}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void reposicoesPendentes_repassaFiltroDePaciente() throws Exception {
+        when(confirmacaoService.reposicoesPendentes(5L)).thenReturn(List.of(aulaResponse(false)));
+
+        mockMvc.perform(get("/aulas/reposicoes-pendentes").param("pacienteId", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(1));
+    }
+
+    @Test
+    void reposicoesPendentes_semFiltro_repassaNulo() throws Exception {
+        when(confirmacaoService.reposicoesPendentes(null)).thenReturn(List.of());
+
+        mockMvc.perform(get("/aulas/reposicoes-pendentes"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
     }
 }

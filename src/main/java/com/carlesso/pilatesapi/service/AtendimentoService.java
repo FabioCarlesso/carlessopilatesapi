@@ -94,6 +94,8 @@ public class AtendimentoService {
             throw new BusinessException("Aula reservada não aceita atendimento: converta-a em aula normal antes (PATCH"
                     + " /aulas/{id}/converter-reserva)");
         }
+        // Quem avisou que não vem (#275) não foi atendido: a ausência é desfeita antes, pela confirmação.
+        AulaService.exigirSemAusencia(aula);
 
         Optional<SessaoPilates> existente = sessaoRepository.findByAulaId(aulaId);
         if (existente.isPresent()) {

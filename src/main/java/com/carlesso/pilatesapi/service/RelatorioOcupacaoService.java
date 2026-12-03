@@ -6,10 +6,12 @@ import com.carlesso.pilatesapi.dto.RelatorioOcupacaoDTO;
 import com.carlesso.pilatesapi.dto.RelatorioOcupacaoDTO.Aluno;
 import com.carlesso.pilatesapi.dto.RelatorioOcupacaoDTO.Celula;
 import com.carlesso.pilatesapi.dto.RelatorioOcupacaoDTO.ProfissionalResumo;
+import com.carlesso.pilatesapi.entity.BloqueioAgenda;
 import com.carlesso.pilatesapi.entity.DisponibilidadeProfissional;
 import com.carlesso.pilatesapi.entity.ListaEspera;
 import com.carlesso.pilatesapi.entity.Profissional;
 import com.carlesso.pilatesapi.repository.AulaRepository;
+import com.carlesso.pilatesapi.repository.BloqueioAgendaRepository;
 import com.carlesso.pilatesapi.repository.DisponibilidadeProfissionalRepository;
 import com.carlesso.pilatesapi.repository.ListaEsperaRepository;
 import com.carlesso.pilatesapi.repository.ProfissionalRepository;
@@ -48,6 +50,10 @@ import org.springframework.transaction.annotation.Transactional;
  * da semana contém o horário ({@code [horaInicio, horaFim)}). Fora dela, a célula mostra a ocupação, mas não oferece
  * vaga ({@code vagas = 0}) nem soma capacidade nos totais.
  *
+ * <p>Bloqueio da agenda do profissional (#274): a célula cujo horário está bloqueado para o profissional (bloqueio dele,
+ * avulso ou recorrente, que cubra a data e o horário) mostra a ocupação, mas não oferece vaga nem soma capacidade, como
+ * a que está fora da disponibilidade. Os bloqueios do estúdio não entram nessa conta.
+ *
  * <p>Lista de espera: entradas ativas, de paciente ativo (as mesmas de {@code GET /lista-espera}), do mesmo dia da
  * semana e cuja faixa contém o horário da célula ({@code horaInicio <= horario < horaFim}).
  */
@@ -67,6 +73,7 @@ public class RelatorioOcupacaoService {
     private final ListaEsperaRepository listaEsperaRepository;
     private final DisponibilidadeProfissionalRepository disponibilidadeRepository;
     private final ProfissionalRepository profissionalRepository;
+    private final BloqueioAgendaRepository bloqueioRepository;
     private final AgendaProperties agendaProperties;
     private final Clock relogio;
 
@@ -76,6 +83,7 @@ public class RelatorioOcupacaoService {
             ListaEsperaRepository listaEsperaRepository,
             DisponibilidadeProfissionalRepository disponibilidadeRepository,
             ProfissionalRepository profissionalRepository,
+            BloqueioAgendaRepository bloqueioRepository,
             AgendaProperties agendaProperties,
             @Value("${app.fuso-horario:America/Sao_Paulo}") String fusoHorario) {
         this(
@@ -83,6 +91,7 @@ public class RelatorioOcupacaoService {
                 listaEsperaRepository,
                 disponibilidadeRepository,
                 profissionalRepository,
+                bloqueioRepository,
                 agendaProperties,
                 Clock.system(ZoneId.of(fusoHorario)));
     }
@@ -92,12 +101,14 @@ public class RelatorioOcupacaoService {
             ListaEsperaRepository listaEsperaRepository,
             DisponibilidadeProfissionalRepository disponibilidadeRepository,
             ProfissionalRepository profissionalRepository,
+            BloqueioAgendaRepository bloqueioRepository,
             AgendaProperties agendaProperties,
             Clock relogio) {
         this.aulaRepository = aulaRepository;
         this.listaEsperaRepository = listaEsperaRepository;
         this.disponibilidadeRepository = disponibilidadeRepository;
         this.profissionalRepository = profissionalRepository;
+        this.bloqueioRepository = bloqueioRepository;
         this.agendaProperties = agendaProperties;
         this.relogio = relogio;
     }
@@ -113,11 +124,19 @@ public class RelatorioOcupacaoService {
         LocalDate fim = inicio.plusDays(6);
         int capacidadePorHorario = agendaProperties.capacidadePorHorario();
 
-        List<AulaResponseDTO> aulas = aulaRepository.findAgendaPorPeriodo(inicio, fim, profissionalId, null, null);
+        // Quem avisou que não vem (#275) libera a vaga para encaixe, com qualquer desfecho.
+        List<AulaResponseDTO> aulas =
+                aulaRepository.findAgendaPorPeriodo(inicio, fim, profissionalId, null, null).stream()
+                        .filter(aula -> !aula.naoVem())
+                        .toList();
         List<ListaEspera> listaEspera = listaEsperaRepository.buscarAtivas(null, null, null, null);
         Map<Long, List<DisponibilidadeProfissional>> faixasPorProfissional =
                 disponibilidadeRepository.findAll().stream()
                         .collect(Collectors.groupingBy(d -> d.getProfissional().getId()));
+        List<BloqueioAgenda> bloqueiosDeProfissional =
+                bloqueioRepository.findQueIntersectamPeriodo(inicio, fim).stream()
+                        .filter(b -> b.getProfissional() != null)
+                        .toList();
 
         Map<Chave, List<AulaResponseDTO>> grupos = new LinkedHashMap<>();
         for (AulaResponseDTO aula : aulas) {
@@ -127,7 +146,13 @@ public class RelatorioOcupacaoService {
         }
 
         List<Celula> celulas = grupos.entrySet().stream()
-                .map(e -> celula(e.getKey(), e.getValue(), capacidadePorHorario, listaEspera, faixasPorProfissional))
+                .map(e -> celula(
+                        e.getKey(),
+                        e.getValue(),
+                        capacidadePorHorario,
+                        listaEspera,
+                        faixasPorProfissional,
+                        bloqueiosDeProfissional))
                 .sorted(ORDEM)
                 .toList();
 
@@ -152,7 +177,8 @@ public class RelatorioOcupacaoService {
             List<AulaResponseDTO> aulas,
             int capacidadePorHorario,
             List<ListaEspera> listaEspera,
-            Map<Long, List<DisponibilidadeProfissional>> faixasPorProfissional) {
+            Map<Long, List<DisponibilidadeProfissional>> faixasPorProfissional,
+            List<BloqueioAgenda> bloqueiosDeProfissional) {
         List<Aluno> alunos = aulas.stream()
                 .map(a -> new Aluno(a.pacienteId(), a.pacienteNome()))
                 .distinct()
@@ -185,11 +211,15 @@ public class RelatorioOcupacaoService {
                     false,
                     null,
                     espera,
-                    alunos);
+                    alunos,
+                    false);
         }
         boolean dentro = dentroDaDisponibilidade(
                 faixasPorProfissional.getOrDefault(chave.profissionalId(), List.of()), dia, chave.horario());
-        int vagas = dentro ? Math.max(0, capacidadePorHorario - ocupacao) : 0;
+        boolean bloqueada = bloqueiosDeProfissional.stream()
+                .anyMatch(b -> Objects.equals(b.getProfissional().getId(), chave.profissionalId())
+                        && b.cobre(chave.data(), chave.horario()));
+        int vagas = dentro && !bloqueada ? Math.max(0, capacidadePorHorario - ocupacao) : 0;
         boolean lotado = ocupacao >= capacidadePorHorario;
         return new Celula(
                 chave.data(),
@@ -202,7 +232,8 @@ public class RelatorioOcupacaoService {
                 lotado,
                 dentro,
                 espera,
-                alunos);
+                alunos,
+                bloqueada);
     }
 
     /** Mesma regra do {@code verificar} da disponibilidade: sem faixas cadastradas, o profissional está disponível. */
@@ -228,7 +259,7 @@ public class RelatorioOcupacaoService {
             } else {
                 ocupacao += c.ocupacao();
             }
-            if (Boolean.TRUE.equals(c.dentroDaDisponibilidade())) {
+            if (Boolean.TRUE.equals(c.dentroDaDisponibilidade()) && !c.bloqueada()) {
                 capacidade += Objects.requireNonNull(c.capacidade());
             }
             if (c.vagas() != null) {
