@@ -438,6 +438,36 @@ inadimplência, no XLSX e no financeiro do paciente (#272). Agora a área de cob
 - Exclusão é lógica: `DELETE /planos-tratamento/{id}` marca `ativo = false` e preserva o histórico clínico
 - `dataCriacao`/`criadoPor` são registrados na criação e `dataAtualizacao`/`alteradoPor` em cada atualização ([auditoria](#auditoria-de-criação-e-alteração))
 
+## Confirmação e ausência da aula
+
+A recepção confirma as aulas do dia e do próximo dia útil por WhatsApp (#275, épico FE #328). A aula guarda o
+`statusConfirmacao`: `PENDENTE` (toda aula nova, e todas as anteriores à V60), `CONFIRMADA` ou `NAO_VEM`, com quem
+marcou e quando. Quem avisou que não vem tem um **desfecho**:
+
+| Desfecho | Quando | Efeito |
+|---|---|---|
+| `REALIZADA` | Ausência sem justificativa (viagem, outro assunto) | A aula é realizada pela regra do `PATCH /realizar`: entra no repasse do profissional sobre o valor base e consome o pacote |
+| `REPOSICAO` | Ausência justificada (saúde, filho, emergência), sem antecedência mínima | A aula segue não realizada, fora do repasse, e entra em `GET /aulas/reposicoes-pendentes` até ser remarcada, sem prazo |
+
+- Nos dois casos **a vaga do horário fica livre**: a aula `NAO_VEM` não conta na capacidade do profissional nem no
+  relatório de ocupação, e fica fora das *aulas sem evolução*.
+- Desfazer (voltar a `PENDENTE` ou `CONFIRMADA`) um `NAO_VEM` + `REALIZADA` volta a aula a não realizada, e ela sai do
+  repasse. Desfazer não confere a vaga, como o `realizar`: alguém pode ter sido encaixado no lugar.
+- A aula `NAO_VEM` não aceita `PATCH /realizar` nem atendimento (`409`). A `NAO_VEM` + `REALIZADA` aceita a troca de
+  profissional, sem conferir vaga, como a de feriado: o profissional define quem recebe o repasse.
+- Aula de feriado ou reservada não tem confirmação (`409`). Aula com atendimento vinculado, ou já realizada por outro
+  motivo, não pode virar `NAO_VEM` (`409`). As aulas com sessão vinculada ainda agendada (V50) podem ser confirmadas.
+- Um feriado cadastrado depois sobre uma aula pendente de reposição a marca como feriado, e a confirmação volta a
+  `PENDENTE`: com o estúdio fechado, a reposição deixa de ser devida.
+- **Remarcar** volta a confirmação a `PENDENTE`: ela era do dia e do horário antigos. A aula pendente de reposição
+  remarcada passa a ser a **reposição** (`reposicao = true`) e sai das pendentes. Ela continua no pagamento de origem,
+  como toda remarcação (#170), então pode cair depois do fim do pacote — mas não num dia de aula do plano depois do
+  `periodoFim`: esse dia é do pacote seguinte, e a geração dele contaria a data como já usada, tirando uma aula do
+  paciente. A renovação e a cobrança proporcional (#262) contam datas do plano, não aulas, e não são afetadas.
+- `ADMIN` e `RECEPCAO` marcam; o `PROFISSIONAL` só vê (decisão do roteiro #279).
+- O relatório de frequência (#233) não mudou: a `NAO_VEM` + `REALIZADA` conta como presença, e a pendente de
+  reposição, como falta enquanto não for remarcada.
+
 ## Aula × Sessão × Atendimento
 
 A **aula** (`Aula`) é o compromisso da agenda e a base do financeiro: nasce do pagamento e alimenta o repasse, a

@@ -124,7 +124,11 @@ public class RelatorioOcupacaoService {
         LocalDate fim = inicio.plusDays(6);
         int capacidadePorHorario = agendaProperties.capacidadePorHorario();
 
-        List<AulaResponseDTO> aulas = aulaRepository.findAgendaPorPeriodo(inicio, fim, profissionalId, null, null);
+        // Quem avisou que não vem (#275) libera a vaga para encaixe, com qualquer desfecho.
+        List<AulaResponseDTO> aulas =
+                aulaRepository.findAgendaPorPeriodo(inicio, fim, profissionalId, null, null).stream()
+                        .filter(aula -> !aula.naoVem())
+                        .toList();
         List<ListaEspera> listaEspera = listaEsperaRepository.buscarAtivas(null, null, null, null);
         Map<Long, List<DisponibilidadeProfissional>> faixasPorProfissional =
                 disponibilidadeRepository.findAll().stream()

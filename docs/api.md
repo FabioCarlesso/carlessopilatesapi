@@ -411,6 +411,8 @@ GET /pagamentos/xlsx?status=PENDENTE&vencimentoDe=2026-11-25&vencimentoAte=2026-
 | `PATCH` | `/aulas/{id}/converter-reserva` | Converter aula reservada em aula normal e criar a cobrança complementar (#263; `ADMIN`, `RECEPCAO`, `FINANCEIRO`; corpo opcional `valorComplemento`) |
 | `POST` | `/aulas/{id}/atendimento` | Registrar o atendimento da aula: sessão vinculada, realização e evolução opcional (corpo opcional) |
 | `GET` | `/aulas/{id}/atendimento` | Buscar o atendimento da aula (aula, sessão e evolução) |
+| `PATCH` | `/aulas/{id}/confirmacao` | Registrar confirmação ou ausência, com desfecho (#275; `ADMIN`, `RECEPCAO`; corpo) |
+| `GET` | `/aulas/reposicoes-pendentes` | Ausências justificadas ainda não remarcadas (#275); filtro `pacienteId` |
 
 Toda aula na resposta traz `feriado` (#244): `true` quando um bloqueio `FERIADO` de dia inteiro a marcou, sempre com
 `realizada: true`. Serve para a tela distinguir a aula de feriado de uma realizada com atendimento. Remarcar para uma
@@ -420,6 +422,32 @@ Toda aula na resposta — inclusive a agenda (`GET /aulas`), as listagens por pa
 escrita — traz também `sessaoId` e `temEvolucao` (#246): a sessão do atendimento vinculada à aula (`null` sem
 atendimento) e se ela já tem evolução (`false` sem sessão). A tela usa os dois para mostrar "evoluir" ou "ver
 evolução" sem uma chamada por aula.
+
+Desde a #275, toda aula na resposta traz também:
+
+- a confirmação: `statusConfirmacao` (`PENDENTE`, `CONFIRMADA` ou `NAO_VEM`), `desfechoAusencia` (`REALIZADA` ou
+  `REPOSICAO`, só no `NAO_VEM`), `confirmacaoObservacao`, `confirmacaoPor` (e-mail) e `confirmacaoEm`;
+- `reposicao`: a aula é a reposição de uma ausência justificada, já remarcada;
+- `pacienteTelefone`, para o botão de WhatsApp da confirmação;
+- `numeroNoPacote` e `aulasPacote`, o "1/4" da planilha: a posição da aula entre as aulas do mesmo pagamento, em
+  ordem de data, e quantas aulas o pagamento tem. São calculados, e a posição muda se uma aula for remarcada para
+  depois de outra.
+
+### Confirmação e ausência
+
+`PATCH /aulas/{id}/confirmacao` com `{"status": "NAO_VEM", "desfecho": "REPOSICAO", "observacao": "Filho doente"}`
+devolve a aula atualizada. As regras dos desfechos estão em
+[regras de negócio](regras-de-negocio.md#confirmação-e-ausência-da-aula).
+
+- `400`: `status` ausente, `NAO_VEM` sem `desfecho`, `desfecho` com outro status, ou `observacao` acima de 200
+  caracteres.
+- `404`: aula inexistente ou de paciente inativo.
+- `409`: aula de feriado ou reservada; `NAO_VEM` em aula com atendimento vinculado ou já realizada por outro motivo;
+  ou aula alterada por outra operação simultânea (`concurrent-modification`).
+- Só `ADMIN` e `RECEPCAO`. O `PROFISSIONAL` vê a confirmação na aula, mas não marca.
+
+`GET /aulas/reposicoes-pendentes` (`pacienteId` opcional) lista as aulas `NAO_VEM` + `REPOSICAO` de pacientes ativos,
+da mais antiga para a mais nova. Remarcar a aula a tira da lista.
 
 ### Atendimento
 
@@ -448,6 +476,7 @@ realização da aula, profissional) estão em
 - `404`: aula inexistente ou de paciente inativo, profissional inexistente; no `GET`, também a aula sem atendimento.
 - `409`: a sessão da aula já tem evolução e o corpo traz outra (edite por `PUT /evolucoes-sessao/{id}`), a sessão
   vinculada está cancelada, ou outro atendimento da mesma aula foi registrado ao mesmo tempo.
+- `409` também se o paciente avisou que não vem (#275): desfaça a ausência antes.
 - `422`: aula de feriado ou profissional inativo.
 - Só `ADMIN` e `PROFISSIONAL` (ver [Autorização por papel](#autorização-por-papel)).
 
@@ -460,6 +489,8 @@ ausente ou `null`, a aula mantém o horário que já tinha. A nova data **não**
 
 - `409` se a aula já foi realizada, se o paciente já tem aula na data de destino (mensagem cita a data), ou se o
   profissional atribuído não tem vaga no novo dia e horário (ver [Capacidade por horário](#capacidade-por-horário)).
+- A confirmação volta a `PENDENTE` (#275). A aula pendente de reposição passa a ser a reposição (`reposicao: true`)
+  e não pode cair num dia de aula do plano depois do `periodoFim` do pagamento (`409`): esse dia é do pacote seguinte.
 - `400` se `data` for omitida ou vier `null`: o corpo traz `data` na lista `campos`, apontando o campo culpado.
 - `400` também se `data` vier em formato não-ISO (`"20/02/2025"`), mas **sem** `campos` — aí o corpo é o genérico
   `detail` `"Corpo da requisição inválido ou malformado"` (`type` `bad-request`). A desserialização falha antes da Bean Validation, e esse
@@ -491,6 +522,7 @@ menos que isso. Atribuir o profissional (`PATCH /aulas/{id}/profissional`) ou re
 profissional para um horário lotado retorna `409` com `type` `conflict` e a ocupação na mensagem.
 
 - Aula sem horário ou sem profissional não entra na conta e não é conferida.
+- Aula de quem avisou que não vem (#275) não ocupa vaga, com qualquer desfecho.
 - Reatribuir o profissional que a aula já tem retorna `200` sem conferir a capacidade.
 - `PATCH /aulas/{id}/realizar` com `profissionalId` **não** confere a capacidade: a rota registra uma aula que já
   aconteceu, e recusá-la obrigaria a lançar o profissional errado, corrompendo o repasse.

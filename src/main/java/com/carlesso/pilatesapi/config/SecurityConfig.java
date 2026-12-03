@@ -142,6 +142,10 @@ public class SecurityConfig {
                         // cobrança, e não da agenda. Antes da regra de /aulas/**.
                         .requestMatchers(HttpMethod.PATCH, "/aulas/*/converter-reserva")
                         .hasAnyRole(COBRANCA)
+                        // Confirmação e ausência da aula (#275): marcadas pela recepção, que confirma por WhatsApp. O
+                        // profissional só vê. Antes da regra de /aulas/**.
+                        .requestMatchers(HttpMethod.PATCH, "/aulas/*/confirmacao")
+                        .hasAnyRole("ADMIN", "RECEPCAO")
                         // Dados clínicos que moram debaixo de /pacientes: o histórico de pontos de dor (#249) e o
                         // prontuário em PDF (#250). Antes da regra de /pacientes/**, que é da equipe toda e liberaria a
                         // recepção e o financeiro. A evolução avulsa (/evolucoes-sessao/{id}/pdf) já cai na regra

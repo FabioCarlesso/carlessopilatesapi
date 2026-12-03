@@ -5,10 +5,12 @@ import com.carlesso.pilatesapi.dto.AtendimentoResponseDTO;
 import com.carlesso.pilatesapi.dto.AulaProfissionalRequestDTO;
 import com.carlesso.pilatesapi.dto.AulaRemarcacaoRequestDTO;
 import com.carlesso.pilatesapi.dto.AulaResponseDTO;
+import com.carlesso.pilatesapi.dto.ConfirmacaoAulaRequestDTO;
 import com.carlesso.pilatesapi.dto.ConversaoReservaRequestDTO;
 import com.carlesso.pilatesapi.dto.ConversaoReservaResponseDTO;
 import com.carlesso.pilatesapi.service.AtendimentoService;
 import com.carlesso.pilatesapi.service.AulaService;
+import com.carlesso.pilatesapi.service.ConfirmacaoAulaService;
 import com.carlesso.pilatesapi.service.PagamentoService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -24,6 +26,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PagedModel;
 import org.springframework.data.web.SortDefault;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 @Tag(name = "Aulas", description = "Consulta e controle de presença nas aulas")
@@ -34,12 +37,62 @@ public class AulaController {
     private final AulaService service;
     private final AtendimentoService atendimentoService;
     private final PagamentoService pagamentoService;
+    private final ConfirmacaoAulaService confirmacaoService;
 
     public AulaController(
-            AulaService service, AtendimentoService atendimentoService, PagamentoService pagamentoService) {
+            AulaService service,
+            AtendimentoService atendimentoService,
+            PagamentoService pagamentoService,
+            ConfirmacaoAulaService confirmacaoService) {
         this.service = service;
         this.atendimentoService = atendimentoService;
         this.pagamentoService = pagamentoService;
+        this.confirmacaoService = confirmacaoService;
+    }
+
+    @Operation(
+            summary = "Registrar confirmação ou ausência da aula",
+            description =
+                    """
+                    Confirmação da aula pela recepção (#275). `CONFIRMADA` e `PENDENTE` (desfazer) mudam só a
+                    confirmação. `NAO_VEM` exige `desfecho`: `REALIZADA` (ausência sem justificativa) marca a aula
+                    realizada, com repasse e consumo do pacote, pela regra de `PATCH /aulas/{id}/realizar`;
+                    `REPOSICAO` (justificada, sem antecedência mínima) mantém a aula não realizada e pendente de
+                    reposição, sem prazo, até ser remarcada. Nos dois casos a vaga do horário fica livre. Voltar de
+                    `NAO_VEM` + `REALIZADA` para outro status desfaz o realizado, sem conferir a vaga. Só `ADMIN` e
+                    `RECEPCAO`.""")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "Confirmação registrada"),
+        @ApiResponse(
+                responseCode = "400",
+                description =
+                        "`status` ausente, `NAO_VEM` sem `desfecho`, `desfecho` em outro status ou observação longa"),
+        @ApiResponse(responseCode = "404", description = "Aula inexistente ou de paciente inativo"),
+        @ApiResponse(
+                responseCode = "409",
+                description =
+                        "Aula de feriado ou reservada; ausência em aula com atendimento ou já realizada; aula alterada por outra operação simultânea")
+    })
+    @PatchMapping("/{id}/confirmacao")
+    public ResponseEntity<AulaResponseDTO> confirmar(
+            @Parameter(description = "ID da aula") @PathVariable Long id,
+            @RequestBody @Valid ConfirmacaoAulaRequestDTO dto,
+            Authentication autenticacao) {
+        return ResponseEntity.ok(confirmacaoService.confirmar(id, dto, autenticacao.getName()));
+    }
+
+    @Operation(
+            summary = "Listar reposições pendentes",
+            description =
+                    """
+                    Aulas de pacientes ativos marcadas `NAO_VEM` + `REPOSICAO` e ainda não remarcadas (#275), da mais
+                    antiga para a mais nova. Remarcar a aula a tira da lista: ela volta a `PENDENTE`, com
+                    `reposicao = true`.""")
+    @ApiResponse(responseCode = "200", description = "Lista retornada, possivelmente vazia")
+    @GetMapping("/reposicoes-pendentes")
+    public ResponseEntity<List<AulaResponseDTO>> reposicoesPendentes(
+            @Parameter(description = "Filtra por paciente") @RequestParam(required = false) Long pacienteId) {
+        return ResponseEntity.ok(confirmacaoService.reposicoesPendentes(pacienteId));
     }
 
     @Operation(
@@ -156,7 +209,9 @@ public class AulaController {
                     **não** precisa cair dentro de `periodoInicio`/`periodoFim` do pagamento e pode estar no
                     passado, para que a recepção registre reposições já ocorridas. Remarcar para a data e o horário
                     atuais da aula é no-op e retorna `200`. Com profissional atribuído, o novo horário precisa ter
-                    vaga na agenda dele.""")
+                    vaga na agenda dele. A confirmação volta a `PENDENTE` (#275); a aula pendente de reposição passa
+                    a ser a reposição (`reposicao = true`) e não pode cair num dia de aula do plano depois do fim do
+                    pacote, que é do pacote seguinte.""")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Aula remarcada"),
         @ApiResponse(responseCode = "400", description = "`data` ausente ou inválida, ou `horario` inválido"),
@@ -164,7 +219,7 @@ public class AulaController {
         @ApiResponse(
                 responseCode = "409",
                 description =
-                        "Aula já realizada, paciente já possui aula na data informada, profissional sem vaga no novo horário, ou aula alterada por outra operação simultânea")
+                        "Aula já realizada, paciente já possui aula na data informada, profissional sem vaga no novo horário, reposição num dia do próximo pacote, ou aula alterada por outra operação simultânea")
     })
     @PatchMapping("/{id}/remarcar")
     public ResponseEntity<AulaResponseDTO> remarcar(

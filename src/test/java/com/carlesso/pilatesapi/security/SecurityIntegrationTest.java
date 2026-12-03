@@ -1180,6 +1180,40 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
     }
 
     @Test
+    void aulasConfirmacao_comAdminERecepcao_passaPelaAutorizacao() throws Exception {
+        // #275: a recepção confirma as aulas por WhatsApp; o ADMIN também.
+        for (Role papel : List.of(Role.ADMIN, Role.RECEPCAO)) {
+            User user = criarUsuario("confirmacao-" + papel.name().toLowerCase() + "@email.com", papel);
+            mvc.perform(patch("/aulas/999999/confirmacao")
+                            .header(HttpHeaders.AUTHORIZATION, bearer(user))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"status\":\"CONFIRMADA\"}"))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    void aulasConfirmacao_comProfissionalEFinanceiro_deveRetornar403() throws Exception {
+        // O profissional só vê a confirmação (decisão do roteiro #279); o financeiro não tem a agenda.
+        for (Role papel : List.of(Role.PROFISSIONAL, Role.FINANCEIRO)) {
+            User user = criarUsuario("confirmacao-negada-" + papel.name().toLowerCase() + "@email.com", papel);
+            mvc.perform(patch("/aulas/999999/confirmacao")
+                            .header(HttpHeaders.AUTHORIZATION, bearer(user))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"status\":\"CONFIRMADA\"}"))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
+    @Test
+    void aulasReposicoesPendentes_comProfissional_retorna200() throws Exception {
+        User user = criarUsuario("reposicoes-profissional@email.com", Role.PROFISSIONAL);
+
+        mvc.perform(get("/aulas/reposicoes-pendentes").header(HttpHeaders.AUTHORIZATION, bearer(user)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void pagamentosAjustarPacote_comRecepcao_passaPelaAutorizacao() throws Exception {
         User user = criarUsuario("pagamentos-pacote-recepcao@email.com", Role.RECEPCAO);
 
