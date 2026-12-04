@@ -6,6 +6,7 @@ import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -41,6 +42,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 @WebMvcTest(ProfissionalController.class)
 @AutoConfigureMockMvc(addFilters = false)
@@ -129,6 +131,34 @@ class ProfissionalControllerTest {
                                 new ProfissionalUpdateDTO(null, null, null, null, null, null, " ", null))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("Número de registro no CREFITO é obrigatório"));
+    }
+
+    @Test
+    void cadastrar_corForaDoFormato_deveRetornar400() throws Exception {
+        for (String cor : List.of("rosa", "#FFF", "#GGGGGG", "E91E63", "#E91E630")) {
+            var corpo = mapper.valueToTree(request("350544-F"));
+            ((ObjectNode) corpo).put("cor", cor);
+            mvc.perform(post("/profissionais")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(corpo.toString()))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void atualizar_corForaDoFormato_deveRetornar400_eVaziaPassa() throws Exception {
+        mvc.perform(put("/profissionais/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"cor\":\"azul\"}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(service);
+
+        when(service.atualizar(eq(1L), any())).thenReturn(response());
+        mvc.perform(put("/profissionais/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"cor\":\"\"}"))
+                .andExpect(status().isOk());
     }
 
     @Test

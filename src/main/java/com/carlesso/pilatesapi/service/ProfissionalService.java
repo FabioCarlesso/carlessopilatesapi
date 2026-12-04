@@ -67,6 +67,7 @@ public class ProfissionalService {
         profissional.setPercentualPagamentoAula(dto.percentualPagamentoAula());
         profissional.setDataInicio(dto.dataInicio());
         profissional.setNumeroRegistro(normalizar(dto.numeroRegistro()));
+        profissional.setCor(normalizarCor(dto.cor()));
         // Todo cadastro nasce ativo, então o CREFITO é sempre exigido aqui.
         exigirCrefitoSeAtivo(profissional);
         return ProfissionalResponseDTO.from(repository.save(profissional));
@@ -102,11 +103,18 @@ public class ProfissionalService {
             profissional.setPercentualPagamentoAula(dto.percentualPagamentoAula());
         if (dto.dataInicio() != null) profissional.setDataInicio(dto.dataInicio());
         if (dto.numeroRegistro() != null) profissional.setNumeroRegistro(normalizar(dto.numeroRegistro()));
+        // Mesma convenção do CREFITO: ausente preserva, vazia apaga (#278).
+        if (dto.cor() != null) profissional.setCor(normalizarCor(dto.cor()));
         // O PUT é parcial: confere o estado resultante, não o corpo. Omitir o campo preserva o número atual; enviá-lo
         // em
         // branco, ou omiti-lo quando o cadastro ainda não tem número, deixa o ativo sem CREFITO e é recusado.
         exigirCrefitoSeAtivo(profissional);
         return ProfissionalResponseDTO.from(repository.saveAndFlush(profissional));
+    }
+
+    /** Cor em maiúsculas (a V63 só aceita {@code #RRGGBB} assim); vazia vira {@code null}, a paleta automática. */
+    private static String normalizarCor(String cor) {
+        return cor == null || cor.isBlank() ? null : cor.trim().toUpperCase(Locale.ROOT);
     }
 
     /** String vazia ou em branco vira {@code null}: "sem registro informado" tem uma representação só. */

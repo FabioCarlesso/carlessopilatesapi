@@ -176,6 +176,11 @@ ativo (#250): `POST` sem ele ou em branco → `400`; `PUT /profissionais/{id}` q
 não tem número → `422`. O `detail` é "Número de registro no CREFITO é obrigatório". Regra completa em
 [Profissionais](regras-de-negocio.md#profissionais).
 
+`cor` (#278) é a cor do profissional na agenda, opcional, no formato `#RRGGBB`. Fora do formato, o `POST` e o `PUT`
+retornam `400`. A cor é gravada e devolvida em maiúsculas. No `PUT`, omitir a cor mantém a atual, e a string vazia a
+apaga. Sem cor, o FE usa a paleta automática. A paleta restrita, que garante o contraste, fica no FE. Só o `ADMIN`
+altera, como o resto do cadastro.
+
 ### Disponibilidade semanal
 
 | Método | Endpoint | Descrição |
