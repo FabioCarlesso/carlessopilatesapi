@@ -19,6 +19,7 @@ import com.carlesso.pilatesapi.dto.ConversaoReservaResponseDTO;
 import com.carlesso.pilatesapi.dto.PagamentoResponseDTO;
 import com.carlesso.pilatesapi.dto.SessaoPilatesResponseDTO;
 import com.carlesso.pilatesapi.entity.enums.DesfechoAusencia;
+import com.carlesso.pilatesapi.entity.enums.ModalidadeAula;
 import com.carlesso.pilatesapi.entity.enums.StatusConfirmacao;
 import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
 import com.carlesso.pilatesapi.entity.enums.StatusSessao;
@@ -482,6 +483,35 @@ class AulaControllerTest {
         mockMvc.perform(patchRemarcar("/aulas/99/remarcar", "{\"data\":\"2025-02-20\"}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail").value("Aula não encontrada: 99"));
+    }
+
+    @Test
+    void detalhes_valido_repassaAoService() throws Exception {
+        when(aulaService.atualizarDetalhes(1L, ModalidadeAula.ONLINE, "09/12 apenas"))
+                .thenReturn(aulaResponse(false));
+
+        mockMvc.perform(patchRemarcar(
+                        "/aulas/1/detalhes", "{\"modalidade\":\"ONLINE\",\"observacao\":\"09/12 apenas\"}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void detalhes_observacaoAcimaDe200_retorna400() throws Exception {
+        String longa = "x".repeat(201);
+
+        mockMvc.perform(patchRemarcar(
+                        "/aulas/1/detalhes", "{\"modalidade\":\"ONLINE\",\"observacao\":\"" + longa + "\"}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(aulaService);
+    }
+
+    @Test
+    void detalhes_modalidadeInvalidaOuAusente_retorna400() throws Exception {
+        mockMvc.perform(patchRemarcar("/aulas/1/detalhes", "{\"modalidade\":\"HIBRIDA\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(patchRemarcar("/aulas/1/detalhes", "{\"observacao\":\"sem modalidade\"}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(aulaService);
     }
 
     private MockHttpServletRequestBuilder patchRemarcar(String url, String corpo) {

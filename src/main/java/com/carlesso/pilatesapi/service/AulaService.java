@@ -7,6 +7,7 @@ import com.carlesso.pilatesapi.entity.BloqueioAgenda;
 import com.carlesso.pilatesapi.entity.Pagamento;
 import com.carlesso.pilatesapi.entity.Plano;
 import com.carlesso.pilatesapi.entity.Profissional;
+import com.carlesso.pilatesapi.entity.enums.ModalidadeAula;
 import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
 import com.carlesso.pilatesapi.exception.BusinessException;
 import com.carlesso.pilatesapi.exception.ConflictException;
@@ -444,6 +445,19 @@ public class AulaService {
         exigirVagaNoHorario(aula, profissional, aula.getData(), aula.getHorario());
         aula.setProfissional(profissional);
         return resposta(aula);
+    }
+
+    /**
+     * Grava a modalidade e a observação da aula (#276). São anotações da agenda: valem em qualquer estado da aula,
+     * inclusive realizada, de feriado ou reservada, e não mexem em vaga, repasse nem confirmação. A observação em
+     * branco é gravada como nula.
+     */
+    @Transactional
+    public AulaResponseDTO atualizarDetalhes(Long id, ModalidadeAula modalidade, String observacao) {
+        Aula aula = encontrar(id);
+        String texto = observacao == null || observacao.isBlank() ? null : observacao.trim();
+        aula.atualizarDetalhes(modalidade, texto);
+        return resposta(aulaRepository.saveAndFlush(aula));
     }
 
     /**

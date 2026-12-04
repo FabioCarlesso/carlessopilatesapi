@@ -2,6 +2,7 @@ package com.carlesso.pilatesapi.controller;
 
 import com.carlesso.pilatesapi.dto.AtendimentoRequestDTO;
 import com.carlesso.pilatesapi.dto.AtendimentoResponseDTO;
+import com.carlesso.pilatesapi.dto.AulaDetalhesRequestDTO;
 import com.carlesso.pilatesapi.dto.AulaProfissionalRequestDTO;
 import com.carlesso.pilatesapi.dto.AulaRemarcacaoRequestDTO;
 import com.carlesso.pilatesapi.dto.AulaResponseDTO;
@@ -79,6 +80,30 @@ public class AulaController {
             @RequestBody @Valid ConfirmacaoAulaRequestDTO dto,
             Authentication autenticacao) {
         return ResponseEntity.ok(confirmacaoService.confirmar(id, dto, autenticacao.getName()));
+    }
+
+    @Operation(
+            summary = "Registrar modalidade e observação da aula",
+            description =
+                    """
+                    Grava a modalidade (`PRESENCIAL`, `ONLINE` ou `DOMICILIAR`) e a observação curta da aula (#276),
+                    as anotações que a recepção fazia na planilha. O corpo substitui os dois campos: `observacao`
+                    ausente ou em branco apaga a atual. Vale em qualquer estado da aula e não mexe em vaga, repasse
+                    nem confirmação. Os dois campos acompanham a aula no remarcar, na troca de profissional e na
+                    conversão de reserva. Papéis da agenda: `ADMIN`, `RECEPCAO` e `PROFISSIONAL`.""")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "Detalhes gravados"),
+        @ApiResponse(
+                responseCode = "400",
+                description = "`modalidade` ausente ou inválida, ou `observacao` acima de 200 caracteres"),
+        @ApiResponse(responseCode = "404", description = "Aula inexistente ou de paciente inativo"),
+        @ApiResponse(responseCode = "409", description = "Aula alterada por outra operação simultânea")
+    })
+    @PatchMapping("/{id}/detalhes")
+    public ResponseEntity<AulaResponseDTO> atualizarDetalhes(
+            @Parameter(description = "ID da aula") @PathVariable Long id,
+            @RequestBody @Valid AulaDetalhesRequestDTO dto) {
+        return ResponseEntity.ok(service.atualizarDetalhes(id, dto.modalidade(), dto.observacao()));
     }
 
     @Operation(

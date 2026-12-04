@@ -164,6 +164,10 @@ public class SecurityConfig {
                         .hasAnyRole(EQUIPE)
                         .requestMatchers("/tomadores", "/tomadores/**")
                         .hasAnyRole(COBRANCA)
+                        // Recados da equipe (#277): a clínica quer todos os papéis lendo, criando e resolvendo. A
+                        // exclusão é do autor ou do ADMIN, checada no RecadoService porque depende do recado.
+                        .requestMatchers("/recados", "/recados/**")
+                        .hasAnyRole(EQUIPE)
                         .requestMatchers(
                                 "/aulas", "/aulas/**", "/sessoes", "/sessoes/**", "/lista-espera", "/lista-espera/**")
                         .hasAnyRole(AGENDA)

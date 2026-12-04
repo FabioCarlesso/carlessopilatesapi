@@ -84,6 +84,7 @@ da tabela abaixo. Rota que o
 | `/pacientes/{id}/prontuario/pdf` (#250) | ✓ | | |
 | `GET /bloqueios` (e `/ocorrencias`) | ✓ | ✓ | ✓ |
 | Escrita em `/bloqueios` de **profissional** (#274; o `PROFISSIONAL` só na própria agenda) | ✓ | ✓ | |
+| `/recados` (#277; `DELETE` só do autor ou do `ADMIN`) | ✓ | ✓ | ✓ |
 | `/planos`, `/pagamentos` (exceto as rotas só de `ADMIN`) | | ✓ | ✓ |
 | `/api/relatorios/pacientes` (JSON, PDF e XLSX) | | ✓ | |
 | `/api/relatorios/frequencia` (JSON e XLSX) | | ✓ | |
@@ -413,6 +414,7 @@ GET /pagamentos/xlsx?status=PENDENTE&vencimentoDe=2026-11-25&vencimentoAte=2026-
 | `GET` | `/aulas/{id}/atendimento` | Buscar o atendimento da aula (aula, sessão e evolução) |
 | `PATCH` | `/aulas/{id}/confirmacao` | Registrar confirmação ou ausência, com desfecho (#275; `ADMIN`, `RECEPCAO`; corpo) |
 | `GET` | `/aulas/reposicoes-pendentes` | Ausências justificadas ainda não remarcadas (#275); filtro `pacienteId` |
+| `PATCH` | `/aulas/{id}/detalhes` | Gravar modalidade e observação da aula (#276; corpo) |
 
 Toda aula na resposta traz `feriado` (#244): `true` quando um bloqueio `FERIADO` de dia inteiro a marcou, sempre com
 `realizada: true`. Serve para a tela distinguir a aula de feriado de uma realizada com atendimento. Remarcar para uma
@@ -432,6 +434,21 @@ Desde a #275, toda aula na resposta traz também:
 - `numeroNoPacote` e `aulasPacote`, o "1/4" da planilha: a posição da aula entre as aulas do mesmo pagamento, em
   ordem de data, e quantas aulas o pagamento tem. São calculados, e a posição muda se uma aula for remarcada para
   depois de outra.
+
+Desde a #276, toda aula traz também `modalidade` (`PRESENCIAL`, `ONLINE` ou `DOMICILIAR`; padrão `PRESENCIAL`) e
+`observacao` (até 200 caracteres, opcional).
+
+### Modalidade e observação
+
+`PATCH /aulas/{id}/detalhes` com `{"modalidade": "ONLINE", "observacao": "09/12 apenas"}` devolve a aula atualizada. O
+corpo substitui os dois campos: `observacao` ausente ou em branco apaga a atual. Vale em qualquer estado da aula
+(inclusive realizada, de feriado ou reservada) e não mexe em vaga, repasse nem confirmação. Remarcar, trocar o
+profissional e converter a reserva preservam os dois campos.
+
+- `400`: `modalidade` ausente ou inválida, ou `observacao` acima de 200 caracteres.
+- `404`: aula inexistente ou de paciente inativo.
+- `409`: aula alterada por outra operação simultânea (`concurrent-modification`).
+- Papéis da agenda: `ADMIN`, `RECEPCAO` e `PROFISSIONAL`.
 
 ### Confirmação e ausência
 
@@ -567,6 +584,30 @@ nada ali — a decisão continua com quem opera, porque exceções (a turma que 
 - A leitura é liberada a toda a equipe, para que as telas de agenda e de sessão exibam o aviso. Escrita (#274): bloqueio
   do estúdio só `ADMIN`; bloqueio de profissional, `ADMIN`, `RECEPCAO` ou o próprio `PROFISSIONAL` (só a agenda
   dele). No `PUT`, a regra vale para o bloqueio antes e depois da edição. `403` caso contrário.
+
+## Recados
+
+Recados da equipe (#277): o bloco de recados da planilha da recepção. As regras estão em
+[regras de negócio](regras-de-negocio.md#recados-da-equipe).
+
+| Método | Endpoint | Descrição |
+|---|---|---|
+| `GET` | `/recados` | Listar; filtros `situacao` (`ABERTO`, o padrão, `RESOLVIDO` ou `TODOS`), `profissionalId`, `pacienteId` e `data` |
+| `GET` | `/recados/{id}` | Buscar recado |
+| `POST` | `/recados` | Criar (corpo: `texto`, `profissionalId`, `pacienteId`, `dataLembrete`) |
+| `PUT` | `/recados/{id}` | Editar: substitui os quatro campos, o ausente é apagado |
+| `PATCH` | `/recados/{id}/resolver` | Resolver: grava `resolvidoPor` e `resolvidoEm` |
+| `PATCH` | `/recados/{id}/reabrir` | Reabrir: limpa `resolvidoPor` e `resolvidoEm` |
+| `DELETE` | `/recados/{id}` | Excluir (só o autor ou o `ADMIN`) |
+
+- `profissionalId` filtra os recados desse destinatário, sem os gerais. `data` traz os recados sem lembrete e os com
+  lembrete até a data, inclusive.
+- Ordem: abertos primeiro; dentro de cada situação, o lembrete mais próximo e depois os mais novos. Sem paginação.
+- `400`: `texto` vazio ou acima de 500 caracteres; `situacao` ou `data` inválida.
+- `403`: `DELETE` de quem não é o autor (`criadoPor`) nem `ADMIN`.
+- `404`: recado, profissional ou paciente inexistente.
+- `409`: resolver o resolvido, reabrir o aberto, ou alteração simultânea (`concurrent-modification`).
+- Toda a equipe: `ADMIN`, `RECEPCAO`, `PROFISSIONAL` e `FINANCEIRO`.
 
 ## Sessões de Pilates/Fisioterapia
 

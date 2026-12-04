@@ -3,6 +3,7 @@ package com.carlesso.pilatesapi.dto;
 import com.carlesso.pilatesapi.entity.Aula;
 import com.carlesso.pilatesapi.entity.Profissional;
 import com.carlesso.pilatesapi.entity.enums.DesfechoAusencia;
+import com.carlesso.pilatesapi.entity.enums.ModalidadeAula;
 import com.carlesso.pilatesapi.entity.enums.StatusConfirmacao;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDate;
@@ -42,7 +43,9 @@ public record AulaResponseDTO(
                         description = "Posição da aula entre as aulas do mesmo pagamento, em ordem de data (o \"1\" de"
                                 + " \"1/4\"); calculada, muda se uma aula for remarcada para depois de outra")
                 Long numeroNoPacote,
-        @Schema(description = "Quantas aulas o pagamento da aula tem (o \"4\" de \"1/4\")") Long aulasPacote) {
+        @Schema(description = "Quantas aulas o pagamento da aula tem (o \"4\" de \"1/4\")") Long aulasPacote,
+        @Schema(description = "Onde a aula acontece (#276)") ModalidadeAula modalidade,
+        @Schema(description = "Observação curta da agenda (#276)") String observacao) {
 
     /**
      * Monta a resposta a partir da entidade. O vínculo com a sessão vem à parte porque fica do lado da sessão
@@ -75,10 +78,12 @@ public record AulaResponseDTO(
                 aula.isReposicao(),
                 aula.getPaciente().getTelefone(),
                 numeroNoPacote,
-                aulasPacote);
+                aulasPacote,
+                aula.getModalidade(),
+                aula.getObservacao());
     }
 
-    /** Aula sem confirmação registrada: o formato anterior à #275. */
+    /** Aula sem confirmação registrada nem detalhes: o formato anterior à #275. */
     public AulaResponseDTO(
             Long id,
             Long pacienteId,
@@ -115,6 +120,8 @@ public record AulaResponseDTO(
                 false,
                 null,
                 null,
+                null,
+                ModalidadeAula.PRESENCIAL,
                 null);
     }
 
