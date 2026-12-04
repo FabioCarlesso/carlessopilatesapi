@@ -32,6 +32,10 @@ public class Profissional extends EntidadeAuditavel {
 
     private String telefone;
 
+    /** Cor na agenda (#278), {@code #RRGGBB} em maiúsculas; nula = paleta automática do FE. */
+    @Column(length = 7)
+    private String cor;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private TipoContrato tipoContrato;
@@ -129,5 +133,13 @@ public class Profissional extends EntidadeAuditavel {
 
     public void setAtivo(boolean ativo) {
         this.ativo = ativo;
+    }
+
+    public String getCor() {
+        return cor;
+    }
+
+    public void setCor(String cor) {
+        this.cor = cor;
     }
 }

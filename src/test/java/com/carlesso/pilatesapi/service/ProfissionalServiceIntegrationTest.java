@@ -112,6 +112,43 @@ class ProfissionalServiceIntegrationTest extends PostgresTestcontainerSupport {
     }
 
     @Test
+    void cor_gravaEmMaiusculas_preservaQuandoAusente_eVaziaApaga() {
+        var criado = service.cadastrar(comCor("#e91e63"));
+        assertThat(criado.cor()).isEqualTo("#E91E63");
+
+        service.atualizar(criado.id(), new ProfissionalUpdateDTO("Carla D.", null, null, null, null, null, null, null));
+        assertThat(service.buscarPorId(criado.id()).cor()).isEqualTo("#E91E63");
+
+        service.atualizar(
+                criado.id(), new ProfissionalUpdateDTO(null, null, null, null, null, null, null, "#2196F3", null));
+        assertThat(service.buscarPorId(criado.id()).cor()).isEqualTo("#2196F3");
+
+        service.atualizar(criado.id(), new ProfissionalUpdateDTO(null, null, null, null, null, null, null, "", null));
+        assertThat(service.buscarPorId(criado.id()).cor()).isNull();
+    }
+
+    @Test
+    void cor_ausenteNoCadastro_ficaNula_eExistentesFicamSemCor() {
+        var criado = service.cadastrar(comCor(null));
+
+        assertThat(criado.cor()).isNull();
+        assertThat(repository.findAll()).extracting(Profissional::getCor).containsOnlyNulls();
+    }
+
+    private static ProfissionalRequestDTO comCor(String cor) {
+        return new ProfissionalRequestDTO(
+                "Carla Dias",
+                "carla@email.com",
+                "55566677788",
+                "11988887777",
+                TipoContrato.PJ,
+                new BigDecimal("42.00"),
+                LocalDate.of(2025, 3, 1),
+                "350544-F",
+                cor);
+    }
+
+    @Test
     void listar_filtraPorPercentualPagamentoAulaIsolado() {
         var resultado = service.listar(null, null, null, new BigDecimal("40.00"), null, PageRequest.of(0, 10));
 
