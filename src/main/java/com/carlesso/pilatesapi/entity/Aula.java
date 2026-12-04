@@ -1,6 +1,7 @@
 package com.carlesso.pilatesapi.entity;
 
 import com.carlesso.pilatesapi.entity.enums.DesfechoAusencia;
+import com.carlesso.pilatesapi.entity.enums.ModalidadeAula;
 import com.carlesso.pilatesapi.entity.enums.StatusConfirmacao;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
@@ -86,6 +87,15 @@ public class Aula extends EntidadeAuditavel {
     /** A aula é uma reposição: era pendente de reposição e foi remarcada (#275). */
     @Column(nullable = false)
     private boolean reposicao = false;
+
+    /** Onde a aula acontece (#276); acompanha a aula no remarcar, na troca de profissional e na conversão de reserva. */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private ModalidadeAula modalidade = ModalidadeAula.PRESENCIAL;
+
+    /** Observação curta da recepção na agenda (#276), como "09/12 apenas". */
+    @Column(length = 200)
+    private String observacao;
 
     /**
      * A aula tem três escritores concorrentes ({@code realizar}, {@code profissional} e {@code remarcar}) e cada um
@@ -260,6 +270,20 @@ public class Aula extends EntidadeAuditavel {
     /** Volta a confirmação a {@code PENDENTE}, sem desfecho nem autoria — a aula mudou de data ou virou feriado. */
     public void reiniciarConfirmacao() {
         registrarConfirmacao(StatusConfirmacao.PENDENTE, null, null, null, null);
+    }
+
+    public ModalidadeAula getModalidade() {
+        return modalidade;
+    }
+
+    public String getObservacao() {
+        return observacao;
+    }
+
+    /** Substitui a modalidade e a observação (#276); observação nula apaga a atual. */
+    public void atualizarDetalhes(ModalidadeAula modalidade, String observacao) {
+        this.modalidade = modalidade;
+        this.observacao = observacao;
     }
 
     /** A pendente de reposição foi remarcada (#275): vira uma reposição, à espera de nova confirmação. */

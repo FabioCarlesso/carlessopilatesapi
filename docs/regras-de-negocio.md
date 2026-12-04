@@ -468,6 +468,31 @@ marcou e quando. Quem avisou que não vem tem um **desfecho**:
 - O relatório de frequência (#233) não mudou: a `NAO_VEM` + `REALIZADA` conta como presença, e a pendente de
   reposição, como falta enquanto não for remarcada.
 
+## Modalidade e observação da aula
+
+Cada aula guarda a **modalidade** (`PRESENCIAL`, `ONLINE` ou `DOMICILIAR`) e uma **observação curta** (#276), as
+anotações que a recepção fazia na planilha ("ONLINE", "09/12 apenas"). Toda aula nasce presencial e sem observação,
+inclusive as geradas na renovação do pacote: a modalidade não passa de um pacote para o outro.
+
+- São anotações da agenda: não mudam preço, repasse, capacidade do horário nem confirmação, e valem em qualquer estado
+  da aula.
+- Remarcar, trocar o profissional e converter a reserva preservam os dois campos.
+- Os papéis da agenda (`ADMIN`, `RECEPCAO` e `PROFISSIONAL`) editam.
+
+## Recados da equipe
+
+Os recados (#277) substituem o bloco de recados da planilha da recepção ("GABI RETORNA 09/12"). Cada recado tem um
+texto e, opcionalmente, um **destinatário** (o profissional; sem ele, o recado é geral), um paciente e uma **data de
+lembrete**.
+
+- Toda a equipe (`ADMIN`, `RECEPCAO`, `PROFISSIONAL` e `FINANCEIRO`) lê, cria, edita, resolve e reabre, como a
+  clínica pediu. Só o autor (`criadoPor`) ou o `ADMIN` exclui.
+- O lembrete adia o recado: no filtro por dia (`data`), ele só aparece a partir da data do lembrete. O recado sem
+  lembrete aparece em qualquer dia enquanto estiver aberto.
+- Resolver grava quem resolveu e quando, no fuso do estúdio. Reabrir apaga os dois. Resolver um recado já resolvido é
+  `409`, para não sobrescrever quem resolveu primeiro.
+- Não há notificação: o recado aparece no quadro da agenda.
+
 ## Aula × Sessão × Atendimento
 
 A **aula** (`Aula`) é o compromisso da agenda e a base do financeiro: nasce do pagamento e alimenta o repasse, a

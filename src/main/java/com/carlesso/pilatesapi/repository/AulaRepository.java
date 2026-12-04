@@ -56,7 +56,9 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
                     (SELECT COUNT(anterior) FROM Aula anterior
                      WHERE anterior.pagamento.id = a.pagamento.id
                        AND (anterior.data < a.data OR (anterior.data = a.data AND anterior.id <= a.id))),
-                    (SELECT COUNT(doPacote) FROM Aula doPacote WHERE doPacote.pagamento.id = a.pagamento.id))
+                    (SELECT COUNT(doPacote) FROM Aula doPacote WHERE doPacote.pagamento.id = a.pagamento.id),
+                    a.modalidade,
+                    a.observacao)
             FROM Aula a
             JOIN a.paciente paciente
             LEFT JOIN a.profissional profissional
