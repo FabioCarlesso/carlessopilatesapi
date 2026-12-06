@@ -141,6 +141,10 @@ class ProntuariosDoTextoTest(unittest.TestCase):
         self.assertEqual(list(self.por_cliente), ["Maria Teste", "João Teste"])
         self.assertEqual(sum(len(v) for v in self.por_cliente.values()), 2)
 
+    def test_rodape_com_o_dominio_novo_do_seufisio_tambem_e_descartado(self):
+        novo = prontuarios_do_texto(TEXTO_PDF.replace("seufisio.com.br", "seufisio.com"))
+        self.assertEqual(novo, self.por_cliente)
+
     def test_campos_no_formato_da_api(self):
         linha = self.por_cliente["Maria Teste"][0]
         self.assertEqual(linha["data_atendimento"], "2026-07-20")

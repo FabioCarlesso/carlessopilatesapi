@@ -46,6 +46,7 @@ _RE_PREENCHIDO_EM = re.compile(r"^(\d{2})/(\d{2})/(\d{4}) (\d{2}:\d{2})$")
 _RODAPES_PDF = frozenset((
     "Sua vida com gestão mais fácil e dinâmica.",
     "seufisio | seufisio.com.br",
+    "seufisio | seufisio.com",
 ))
 # O PDF quebra o parágrafo na largura da página (~120 caracteres). Linha com
 # pelo menos este tamanho foi cortada pelo layout e continua na seguinte.
