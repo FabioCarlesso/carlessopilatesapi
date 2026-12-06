@@ -3,6 +3,7 @@ package com.carlesso.pilatesapi.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.carlesso.pilatesapi.config.AgendaProperties;
 import com.carlesso.pilatesapi.entity.Aula;
 import com.carlesso.pilatesapi.entity.ContatoCobranca;
 import com.carlesso.pilatesapi.entity.Paciente;
@@ -16,11 +17,16 @@ import com.carlesso.pilatesapi.exception.BusinessException;
 import com.carlesso.pilatesapi.exception.ConflictException;
 import com.carlesso.pilatesapi.exception.ResourceNotFoundException;
 import com.carlesso.pilatesapi.repository.AulaRepository;
+import com.carlesso.pilatesapi.repository.BloqueioAgendaRepository;
 import com.carlesso.pilatesapi.repository.ContatoCobrancaRepository;
+import com.carlesso.pilatesapi.repository.DisponibilidadeProfissionalRepository;
 import com.carlesso.pilatesapi.repository.PagamentoRepository;
+import com.carlesso.pilatesapi.repository.ProfissionalRepository;
+import com.carlesso.pilatesapi.repository.SessaoPilatesRepository;
 import com.carlesso.pilatesapi.support.PostgresDataJpaTest;
 import com.carlesso.pilatesapi.support.PostgresTestcontainerSupport;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -47,6 +53,18 @@ class PagamentoExclusaoIntegrationTest extends PostgresTestcontainerSupport {
     ContatoCobrancaRepository contatoRepository;
 
     @Autowired
+    ProfissionalRepository profissionalRepository;
+
+    @Autowired
+    BloqueioAgendaRepository bloqueioRepository;
+
+    @Autowired
+    DisponibilidadeProfissionalRepository disponibilidadeRepository;
+
+    @Autowired
+    SessaoPilatesRepository sessaoRepository;
+
+    @Autowired
     TestEntityManager entityManager;
 
     PagamentoExclusaoService service;
@@ -55,7 +73,18 @@ class PagamentoExclusaoIntegrationTest extends PostgresTestcontainerSupport {
 
     @BeforeEach
     void setUp() {
-        service = new PagamentoExclusaoService(pagamentoRepository, aulaRepository, contatoRepository);
+        service = new PagamentoExclusaoService(
+                pagamentoRepository,
+                aulaRepository,
+                contatoRepository,
+                new AulaService(
+                        aulaRepository,
+                        profissionalRepository,
+                        new AgendaProperties(60, 3),
+                        bloqueioRepository,
+                        disponibilidadeRepository,
+                        sessaoRepository),
+                Clock.systemDefaultZone());
     }
 
     @Test
@@ -116,15 +145,16 @@ class PagamentoExclusaoIntegrationTest extends PostgresTestcontainerSupport {
     }
 
     @Test
-    void comAulaVinculada_recusaCom409ENaoApagaNemOsContatos() {
+    void comAulaRealizada_recusaCom409ENaoApagaNemOsContatos() {
         Pagamento pendente = pagamento(plano(), INICIO, StatusPagamento.PENDENTE);
-        aula(pendente, INICIO);
+        aula(pendente, INICIO.plusDays(7));
+        entityManager.find(Aula.class, aula(pendente, INICIO)).setRealizada(true);
         Long contato = contato(pendente);
         limpar();
 
         assertThatThrownBy(() -> service.excluir(pendente.getId(), "recepcao@email.com"))
                 .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("aulas vinculadas");
+                .hasMessageContaining("já foi realizada");
         limpar();
         assertThat(pagamentoRepository.findById(pendente.getId())).isPresent();
         assertThat(contatoRepository.findById(contato)).isPresent();

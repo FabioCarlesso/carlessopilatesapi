@@ -160,6 +160,8 @@ public class PagamentoService {
         pagamento.setPeriodoFim(periodoFim);
 
         Pagamento salvo = pagamentoRepository.save(pagamento);
+        // As aulas nascem com a cobrança (#284): quem treina antes de pagar já aparece na agenda e ocupa a vaga.
+        aulaService.gerarAulas(salvo);
         log.info(
                 "Cobrança criada: pagamentoId={}, pacienteId={}, planoId={}, valor={}, aulasPacote={}, vencimento={}",
                 salvo.getId(),
@@ -168,18 +170,20 @@ public class PagamentoService {
                 salvo.getValor(),
                 aulasPacote,
                 salvo.getDataVencimento());
-        return PagamentoResponseDTO.from(salvo);
+        return comContadores(salvo);
     }
 
     /**
      * Ajusta o pacote de uma cobrança ainda não paga (#262) — tipicamente a renovação que o scheduler já gerou, quando o
-     * paciente avisa que vai fazer menos sessões no mês. Recalcula o {@code periodoFim}; o início não muda.
+     * paciente avisa que vai fazer menos sessões no mês. Recalcula o {@code periodoFim}; o início não muda. As aulas já
+     * geradas acompanham o pacote novo (#284).
      *
      * <p>Só vale para a cobrança mais recente do plano: mudar o fim de uma cobrança que já tem sucessora abriria buraco
      * ou sobreposição entre os períodos. O lock de escrita impede que a confirmação, gerando as aulas do pacote antigo,
      * corra junto com o ajuste.
      *
-     * @throws ConflictException ({@code 409}) se o pagamento já foi confirmado: as aulas já foram geradas
+     * @throws ConflictException ({@code 409}) se o pagamento já foi confirmado ou o ajuste mexeria em aula já realizada,
+     *     confirmada ou com sessão
      * @throws BusinessException ({@code 422}) se não for a cobrança mais recente do plano
      * @throws IllegalArgumentException ({@code 400}) com pacote maior que o do plano ou valor abaixo do plano no pacote
      *     cheio
@@ -191,7 +195,7 @@ public class PagamentoService {
                 .orElseThrow(() -> new ResourceNotFoundException("Pagamento não encontrado: " + id));
 
         if (pagamento.getStatus() == StatusPagamento.PAGO) {
-            throw new ConflictException("Pagamento já confirmado: as aulas do pacote já foram geradas");
+            throw new ConflictException("Pagamento já confirmado: para mudar valor ou pacote, use a correção");
         }
         if (pagamento.isComplemento()) {
             throw new BusinessException("Cobrança complementar de aula convertida não tem pacote de aulas");
@@ -212,11 +216,15 @@ public class PagamentoService {
                 reservaValida(dto.reservaInicio(), dto.reservaFim(), plano, pagamento.getPeriodoInicio(), aulasPacote);
         BigDecimal valor = valorDaCobranca(dto.valor(), plano, aulasPacote, reserva);
 
+        int aulasAnterior = pagamento.getAulasPacote();
         pagamento.setAulasPacote(aulasPacote);
         pagamento.setValor(valor);
         pagamento.definirReserva(reserva.inicio(), reserva.fim(), reserva.percentual());
         pagamento.setPeriodoFim(AulaService.fimDoPacote(plano, pagamento.getPeriodoInicio(), aulasPacote));
         Pagamento salvo = pagamentoRepository.save(pagamento);
+        List<Aula> aulas = aulaRepository.findTodasDoPagamento(id);
+        aulaService.ajustarAulasDoPacote(
+                pagamento, aulasAnterior, aulas, pagamentoRepository.idsConvertidas(aulas), LocalDate.now(relogio));
 
         log.info(
                 "Pacote da cobrança ajustado: pagamentoId={}, aulasPacote={}, aulasReservadas={}, valor={}, periodoFim={}",
@@ -225,7 +233,7 @@ public class PagamentoService {
                 reserva.reservadas(),
                 valor,
                 salvo.getPeriodoFim());
-        return PagamentoResponseDTO.from(salvo);
+        return comContadores(salvo);
     }
 
     /** Pacote informado ou, ausente, o do plano; de 1 até o pacote do plano (#262). */
@@ -335,8 +343,9 @@ public class PagamentoService {
         pagamento.setFormaPagamento(formaPagamento);
         pagamentoRepository.save(pagamento);
 
-        // O complemento de uma aula convertida (#263) não tem pacote: a aula já existe.
-        if (!pagamento.isComplemento()) {
+        // As aulas nascem na criação (#284); aqui, só as da cobrança anterior a essa regra. O complemento de uma aula
+        // convertida (#263) não tem pacote: a aula já existe.
+        if (!pagamento.isComplemento() && !aulaRepository.existsByPagamentoId(id)) {
             aulaService.gerarAulas(pagamento);
         }
 
@@ -462,7 +471,7 @@ public class PagamentoService {
             novoPagamento.setPeriodoInicio(periodoInicio);
             novoPagamento.setPeriodoFim(periodoFim);
 
-            pagamentoRepository.save(novoPagamento);
+            aulaService.gerarAulas(pagamentoRepository.save(novoPagamento));
             count++;
         }
 

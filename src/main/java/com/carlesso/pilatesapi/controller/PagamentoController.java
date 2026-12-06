@@ -209,15 +209,16 @@ public class PagamentoController {
             summary = "Confirmar pagamento",
             description =
                     """
-                    Marca o pagamento como PAGO e gera automaticamente as aulas do período. O corpo é opcional:
+                    Marca o pagamento como PAGO. As aulas já nasceram com a cobrança (#284) e não mudam; só a cobrança
+                    anterior a essa regra, ainda sem aulas, as gera aqui. O corpo é opcional:
                     `dataPagamento` ausente usa a data atual, e `formaPagamento` ausente confirma o pagamento sem forma
                     registrada.""")
     @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "Pagamento confirmado e aulas geradas"),
+        @ApiResponse(responseCode = "200", description = "Pagamento confirmado"),
         @ApiResponse(responseCode = "400", description = "Corpo malformado, data ou forma de pagamento inválidas"),
         @ApiResponse(responseCode = "404", description = "Pagamento não encontrado"),
         @ApiResponse(responseCode = "409", description = "Pagamento já confirmado"),
-        @ApiResponse(responseCode = "422", description = "Pagamento não está PAGO ou paciente está inativo")
+        @ApiResponse(responseCode = "422", description = "Cobrança ainda sem aulas e paciente inativo")
     })
     @PatchMapping("/{id}/pagar")
     public ResponseEntity<PagamentoResponseDTO> pagar(
@@ -238,7 +239,7 @@ public class PagamentoController {
                     proporcional (valor do plano × aulasPacote ÷ pacote do plano, em 2 casas). O `periodoFim` é
                     recalculado para a última aula do novo pacote. Só vale para a cobrança mais recente do plano. É
                     substituição completa: `reservaInicio`/`reservaFim` (#263) definem a reserva, e sem eles a cobrança
-                    fica sem reserva.""")
+                    fica sem reserva. As aulas já geradas acompanham o pacote novo (#284).""")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Pacote ajustado"),
         @ApiResponse(
@@ -246,7 +247,11 @@ public class PagamentoController {
                 description = "aulasPacote ausente, menor que 1 ou maior que o pacote do plano, ou valor inválido ou"
                         + " abaixo do plano com o pacote cheio"),
         @ApiResponse(responseCode = "404", description = "Pagamento não encontrado"),
-        @ApiResponse(responseCode = "409", description = "Pagamento já confirmado: as aulas já foram geradas"),
+        @ApiResponse(
+                responseCode = "409",
+                description =
+                        "Pagamento já confirmado, com aula convertida de reservada, ou o ajuste mexeria em aula já"
+                                + " realizada, confirmada ou com sessão"),
         @ApiResponse(
                 responseCode = "422",
                 description = "Não é a cobrança mais recente do plano, é complemento, ou o período de ausência não"
@@ -264,12 +269,14 @@ public class PagamentoController {
             description =
                     """
                     Apaga um pagamento `PENDENTE` ou `VENCIDO` lançado por engano (#272), junto com os contatos de
-                    cobrança dele. A cobrança em aberto ainda não gerou aulas, então a exclusão não mexe em agenda,
-                    repasse nem NFS-e. Pagamento pago não é excluído: valor e pacote dele se mudam pela correção.""")
+                    cobrança e as aulas dele (#284). Havendo aula já realizada, de feriado, confirmada ou com sessão,
+                    nada é apagado. Pagamento pago não é excluído: valor e pacote dele se mudam pela correção.""")
     @ApiResponses({
         @ApiResponse(responseCode = "204", description = "Pagamento excluído"),
         @ApiResponse(responseCode = "404", description = "Pagamento não encontrado"),
-        @ApiResponse(responseCode = "409", description = "Pagamento já pago ou com aulas vinculadas"),
+        @ApiResponse(
+                responseCode = "409",
+                description = "Pagamento já pago, ou com aula já realizada, de feriado, confirmada ou com sessão"),
         @ApiResponse(responseCode = "422", description = "Cobrança complementar de aula convertida")
     })
     @DeleteMapping("/{id}")

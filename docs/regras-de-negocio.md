@@ -157,8 +157,12 @@ reduzido.
   dividir, para não somar o arredondamento do valor por aula). É só sugestão: a recepção pode informar outro valor, e
   com pacote reduzido o mínimo igual ao valor do plano não vale
 - A cobrança que o scheduler já gerou é ajustada por `PATCH /pagamentos/{id}/pacote`, enquanto não estiver paga
-  (depois de paga, as aulas já existem) e só se for a cobrança mais recente do plano. O ajuste trava o pagamento
-  (`findByIdForUpdate`), e a confirmação passa a usar o mesmo lock: sem ele, o UPDATE da confirmação sobrescreveria um ajuste feito ao mesmo tempo e as aulas sairiam do pacote antigo
+  (depois, pela [correção](#correção-de-pagamento-pago)) e só se for a cobrança mais recente do plano. O ajuste trava o pagamento
+  (`findByIdForUpdate`), e a confirmação passa a usar o mesmo lock: sem ele, o UPDATE da confirmação sobrescreveria um ajuste feito ao mesmo tempo
+- O ajuste leva junto as aulas já geradas (#284), mudando só o necessário, para preservar remarcações e trocas de
+  profissional: no pacote menor saem as últimas aulas, no maior entram as datas que faltam, a reserva é aplicada ou
+  desfeita, e o `valor_base` é repartido de novo. Se isso mexeria em aula realizada, confirmada, com sessão, ou de
+  feriado ou reservada com data passada, ou se a cobrança tem aula convertida com complemento: `409`
 - O repasse não muda: ele já divide o valor do pagamento pelas aulas dele, então R$ 250 ÷ 5 rende o mesmo por aula
   que R$ 400 ÷ 8
 
@@ -178,7 +182,7 @@ normais e Y reservadas.
 - **Valor sugerido:** `valor do plano × (normais × 100 + reservadas × percentual) ÷ (pacote do plano × 100)`, em 2
   casas, meio para cima — R$ 400 com 8 aulas, 5 normais e 3 reservadas: 5 × R$ 50 + 3 × R$ 35 = **R$ 355,00**; ausência
   no pacote inteiro: R$ 280,00. É sugestão: com reserva, o mínimo igual ao valor do plano não vale
-- **Aula reservada:** nasce na confirmação, com o horário e o fisioterapeuta padrão do plano, `realizada = true` e
+- **Aula reservada:** nasce com a cobrança, com o horário e o fisioterapeuta padrão do plano, `realizada = true` e
   `reservada = true` — o modelo da aula de feriado (#244), com uma diferença: **ela ocupa a vaga**. Conta na capacidade
   do horário (`countConcorrentesDoProfissional` conta toda aula com profissional e horário, realizada ou não) e aparece
   na grade de ocupação. Por isso, na geração e na troca de profissional ela passa pela checagem de vaga, como a aula
@@ -203,7 +207,7 @@ normais e Y reservadas.
 ### Cobrança complementar
 
 - `tipo = COMPLEMENTO`, ligada à aula convertida (`aulaComplementoId`), com o período no dia da aula e pacote de 1
-- Não gera aulas na confirmação, não serve de base para a renovação do scheduler e não tem pacote para ajustar (`422`
+- Não gera aulas, não serve de base para a renovação do scheduler e não tem pacote para ajustar (`422`
   no `PATCH /pagamentos/{id}/pacote`)
 - O `UNIQUE (plano_id, periodo_inicio)` virou índice único parcial só dos pacotes (V57): dois complementos do mesmo
   plano podem cair na mesma data
@@ -215,7 +219,10 @@ normais e Y reservadas.
 - Valor não pode ser menor que o valor do plano, exceto na [cobrança proporcional](#cobrança-proporcional) (#262) e
   na [reserva de horário](#reserva-de-horário) (#263)
 - Não pode haver dois pagamentos para o mesmo plano no mesmo período (`UNIQUE plano_id + periodo_inicio`)
-- Ao confirmar (`PAGO`), as aulas do pacote são geradas automaticamente
+- As aulas do pacote são geradas na **criação** da cobrança, na mesma transação (#284), e `VENCIDO` não as remove.
+  Confirmar só registra o pagamento; a cobrança anterior à #284, ainda sem aulas, as gera na confirmação
+- A aula realizada gera repasse mesmo com a cobrança em aberto: a clínica assume o risco (#284). Receita, recebimentos,
+  inadimplência e NFS-e continuam dependendo do status do pagamento
 - `periodoFim` é a **data da última aula do pacote** (#243), calculada na criação e na renovação pelo mesmo método que
   gera as aulas, para os dois nunca divergirem. Antes da #243 era o fim do mês de calendário; os pagamentos já
   existentes não foram recalculados (decisão de 2026-11-26) e mantêm o `periodoFim` antigo
@@ -263,16 +270,16 @@ Cobrança lançada por engano — duplicada, no plano ou período errado, de que
 inadimplência, no XLSX e no financeiro do paciente (#272). Agora a área de cobrança a apaga por
 `DELETE /pagamentos/{id}`:
 
-- Só `PENDENTE` ou `VENCIDO`. A cobrança em aberto ainda não gerou aulas (elas nascem na confirmação), então apagá-la não
-  mexe em agenda, repasse nem NFS-e. Pagamento `PAGO` não é apagado (`409`): valor e pacote dele se mudam pela
+- Só `PENDENTE` ou `VENCIDO`. Pagamento `PAGO` não é apagado (`409`): valor e pacote dele se mudam pela
   [correção](#correção-de-pagamento-pago)
 - Os contatos de cobrança do pagamento são apagados junto: são sobre uma dívida que deixa de existir
-- Pagamento com aula vinculada (não deveria haver, mas pode vir de importação): `409`, sem apagar nada
+- As aulas da cobrança são apagadas junto (#284). Se alguma foi realizada, é de feriado (mesmo futuro), é reservada com
+  data passada, tem confirmação, ausência ou sessão, ou foi convertida com complemento: `409`, sem apagar nada
 - Cobrança `COMPLEMENTO` de aula convertida (#263): `422`. A conversão já somou o valor dela ao `valor_base` da aula, e
   apagá-la deixaria o repasse inflado
 - Apagada a cobrança, o período fica livre: outra pode ser lançada no mesmo `periodoInicio`
 - O pagamento é lido com lock de escrita, como na confirmação e no ajuste de pacote. A exclusão é física, sem
-  histórico em tabela: fica uma linha de log com paciente, plano, valor, período, status, contatos apagados e usuário
+  histórico em tabela: fica uma linha de log com paciente, plano, valor, período, status, aulas e contatos apagados e usuário
 - Com a geração automática ligada, apagar a cobrança mais recente de um plano ativo faria o scheduler recriá-la no dia
   seguinte. Por isso a geração está [desligada](#scheduler-processos-automáticos) desde a #271
 
@@ -317,7 +324,8 @@ inadimplência, no XLSX e no financeiro do paciente (#272). Agora a área de cob
   horário ou de feriado recebe o padrão sem checagem: não disputa agenda
 - Cada aula gerada recebe o `horario` do plano — um único horário para todos os `diasSemana` (#106). Plano sem horário gera aulas sem horário, que continuam válidas e consultáveis; o horário entra depois, aula a aula, por `PATCH /aulas/{id}/remarcar`. Planos não têm edição, então mudar o horário de um aluno exige novo plano, e as aulas já geradas mantêm o horário antigo
 - O paciente continua com no máximo **uma aula por dia**: a constraint `(paciente_id, data)` foi mantida com a chegada do horário, e com ela a regra de colisão da remarcação (#170)
-- Requer paciente ativo e pagamento `PAGO`
+- Acontece na criação da cobrança, sem esperar o pagamento (#284), e requer paciente ativo. Uma cobrança em aberto
+  ocupa as datas: outra do mesmo paciente no mesmo período sai sem aulas nelas (risco aceito pela clínica)
 - Consultas por ID, paciente, pagamento, período e relatório filtram `paciente.ativo = true`
 - Ao marcar uma aula como realizada, `profissionalId` pode ser informado para alimentar o relatório de pagamento do profissional
 - `AulaResponseDTO` expõe `profissionalId` e `profissionalNome`, `null` enquanto a aula não tem profissional vinculado

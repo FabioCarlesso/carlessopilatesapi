@@ -1,5 +1,6 @@
 package com.carlesso.pilatesapi.repository;
 
+import com.carlesso.pilatesapi.entity.Aula;
 import com.carlesso.pilatesapi.entity.Pagamento;
 import com.carlesso.pilatesapi.entity.Plano;
 import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
@@ -9,6 +10,8 @@ import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -56,6 +59,16 @@ public interface PagamentoRepository extends JpaRepository<Pagamento, Long>, Jpa
 
     /** Cobranças complementares das aulas informadas (#263): as aulas reservadas já convertidas. */
     List<Pagamento> findByAulaComplementoIdIn(Collection<Long> aulaIds);
+
+    /** Ids, entre as {@code aulas}, das convertidas de reservada, que têm cobrança complementar (#263). */
+    default Set<Long> idsConvertidas(List<Aula> aulas) {
+        if (aulas.isEmpty()) {
+            return Set.of();
+        }
+        return findByAulaComplementoIdIn(aulas.stream().map(Aula::getId).toList()).stream()
+                .map(complemento -> complemento.getAulaComplemento().getId())
+                .collect(Collectors.toSet());
+    }
 
     /**
      * Fim do último período cobrado do paciente em <b>outros</b> planos (#266), em qualquer status: na troca de plano,

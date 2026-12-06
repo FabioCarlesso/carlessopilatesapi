@@ -182,7 +182,7 @@ class PagamentoServiceTest {
     }
 
     @Test
-    void pagar_registraPagamentoEGeraAulas() {
+    void pagar_cobrancaAntigaSemAulas_registraPagamentoEGeraAulas() {
         Pagamento pagamento = new Pagamento();
         pagamento.setPaciente(paciente);
         pagamento.setPlano(plano);
