@@ -421,12 +421,11 @@ class AulaServiceTest {
     }
 
     @Test
-    void gerarAulas_pagamentoPendente_lancaExcecao() {
+    void gerarAulas_pagamentoPendente_geraOPacote() {
         pagamentoPago.setStatus(StatusPagamento.PENDENTE);
+        when(aulaRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
 
-        assertThatThrownBy(() -> service.gerarAulas(pagamentoPago))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("PAGO");
+        assertThat(service.gerarAulas(pagamentoPago)).hasSize(8);
     }
 
     @Test

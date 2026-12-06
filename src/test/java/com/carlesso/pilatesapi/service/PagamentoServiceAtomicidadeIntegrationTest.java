@@ -7,11 +7,13 @@ import static org.mockito.Mockito.*;
 
 import com.carlesso.pilatesapi.config.AgendaProperties;
 import com.carlesso.pilatesapi.config.AppProperties;
+import com.carlesso.pilatesapi.dto.PagamentoRequestDTO;
 import com.carlesso.pilatesapi.entity.Paciente;
 import com.carlesso.pilatesapi.entity.Pagamento;
 import com.carlesso.pilatesapi.entity.Plano;
 import com.carlesso.pilatesapi.entity.enums.FrequenciaSemanal;
 import com.carlesso.pilatesapi.entity.enums.TipoPagamento;
+import com.carlesso.pilatesapi.repository.AulaRepository;
 import com.carlesso.pilatesapi.repository.PacienteRepository;
 import com.carlesso.pilatesapi.repository.PagamentoRepository;
 import com.carlesso.pilatesapi.repository.PlanoRepository;
@@ -47,6 +49,9 @@ class PagamentoServiceAtomicidadeIntegrationTest extends PostgresTestcontainerSu
 
     @MockitoSpyBean
     private PagamentoRepository pagamentoRepository;
+
+    @MockitoSpyBean
+    private AulaRepository aulaRepository;
 
     @Autowired
     private PlanoRepository planoRepository;
@@ -97,6 +102,35 @@ class PagamentoServiceAtomicidadeIntegrationTest extends PostgresTestcontainerSu
         // Limpa os dados commitados no setup
         TestTransaction.start();
         pagamentoRepository.deleteAll();
+        planoRepository.deleteAll();
+        pacienteRepository.deleteAll();
+        TestTransaction.flagForCommit();
+        TestTransaction.end();
+    }
+
+    /** A cobrança e as aulas dela nascem juntas ou não nascem (#284). */
+    @Test
+    void criar_rollbackQuandoAGeracaoDasAulasFalha() {
+        Paciente p = pacienteRepository.save(paciente("Caio", "caio@email.com", "33333333333", true));
+        Plano plano = planoRepository.save(plano(p));
+        TestTransaction.flagForCommit();
+        TestTransaction.end();
+        doThrow(new IllegalStateException("falha simulada"))
+                .when(aulaRepository)
+                .saveAll(any());
+
+        var dto = new PagamentoRequestDTO(
+                p.getId(),
+                plano.getId(),
+                new BigDecimal("250.00"),
+                LocalDate.of(2025, 1, 15),
+                LocalDate.of(2025, 1, 6));
+        assertThatThrownBy(() -> pagamentoService.criar(dto)).isInstanceOf(IllegalStateException.class);
+
+        reset(aulaRepository);
+        assertThat(pagamentoRepository.count()).isZero();
+
+        TestTransaction.start();
         planoRepository.deleteAll();
         pacienteRepository.deleteAll();
         TestTransaction.flagForCommit();

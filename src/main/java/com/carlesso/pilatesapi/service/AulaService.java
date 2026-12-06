@@ -8,7 +8,7 @@ import com.carlesso.pilatesapi.entity.Pagamento;
 import com.carlesso.pilatesapi.entity.Plano;
 import com.carlesso.pilatesapi.entity.Profissional;
 import com.carlesso.pilatesapi.entity.enums.ModalidadeAula;
-import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
+import com.carlesso.pilatesapi.entity.enums.StatusConfirmacao;
 import com.carlesso.pilatesapi.exception.BusinessException;
 import com.carlesso.pilatesapi.exception.ConflictException;
 import com.carlesso.pilatesapi.exception.ResourceNotFoundException;
@@ -71,11 +71,21 @@ public class AulaService {
         this.bloqueioAgendaRepository = bloqueioAgendaRepository;
     }
 
+    /**
+     * Gera as aulas do pacote. Acontece na criação da cobrança, sem esperar o pagamento (#284); a confirmação só gera
+     * as das cobranças anteriores a essa regra.
+     */
     @Transactional
     public List<Aula> gerarAulas(Pagamento pagamento) {
-        if (pagamento.getStatus() != StatusPagamento.PAGO) {
-            throw new BusinessException("Aulas só podem ser geradas para pagamentos com status PAGO");
-        }
+        List<Aula> aulas = novasAulas(
+                pagamento,
+                datasDoPacote(pagamento.getPlano(), pagamento.getPeriodoInicio(), pagamento.getAulasPacote()));
+        ratearValorBase(pagamento, aulas);
+        return aulaRepository.saveAll(aulas);
+    }
+
+    /** Monta, sem salvar nem ratear o valor, as aulas da cobrança nas {@code datas} em que o paciente está livre. */
+    private List<Aula> novasAulas(Pagamento pagamento, List<LocalDate> datas) {
         if (!pagamento.getPaciente().isAtivo()) {
             throw new BusinessException("Paciente inativo não pode ter aulas geradas");
         }
@@ -84,8 +94,6 @@ public class AulaService {
         // senão, sem profissional, e a capacidade só entra em jogo quando alguém for atribuído.
         LocalTime horario = pagamento.getPlano().getHorario();
 
-        List<LocalDate> datas =
-                datasDoPacote(pagamento.getPlano(), pagamento.getPeriodoInicio(), pagamento.getAulasPacote());
         Profissional padrao = travarPadraoAtivo(pagamento.getPaciente().getProfissionalPadrao());
         List<BloqueioAgenda> feriados = bloqueioAgendaRepository.findFeriadosDiaInteiroQueIntersectam(
                 datas.get(0), datas.get(datas.size() - 1));
@@ -111,9 +119,126 @@ public class AulaService {
                 aulas.add(aula);
             }
         }
-        ratearValorBase(pagamento, aulas);
+        return aulas;
+    }
 
-        return aulaRepository.saveAll(aulas);
+    /**
+     * Leva as aulas de uma cobrança em aberto ao pacote que ela acabou de receber (#284). Só muda o que precisa, em vez
+     * de gerar tudo de novo, para não perder remarcação, troca de profissional nem confirmação:
+     *
+     * <ul>
+     *   <li>pacote menor: saem as últimas aulas;
+     *   <li>pacote maior: entram as datas que faltam;
+     *   <li>reserva: as aulas que entram no período de ausência viram reservadas, e as que saem voltam a normais;
+     *   <li>o {@code valor_base} é repartido de novo entre as que ficam.
+     * </ul>
+     *
+     * A cobrança ainda sem aulas, anterior à #284, continua sem: elas nascem na confirmação.
+     *
+     * @param aulasAnterior tamanho do pacote antes do ajuste
+     * @param convertidas ids das aulas da cobrança que têm cobrança complementar (#263)
+     * @throws ConflictException ({@code 409}) se o ajuste mexeria em aula que já aconteceu, confirmada ou com sessão
+     */
+    @Transactional
+    public void ajustarAulasDoPacote(
+            Pagamento pagamento, int aulasAnterior, List<Aula> aulas, Set<Long> convertidas, LocalDate hoje) {
+        if (aulas.isEmpty()) {
+            return;
+        }
+        if (!convertidas.isEmpty()) {
+            throw new ConflictException(
+                    "O pacote não pode ser ajustado: a cobrança tem aula convertida de reservada, com cobrança"
+                            + " complementar");
+        }
+        List<LocalDate> datas =
+                datasDoPacote(pagamento.getPlano(), pagamento.getPeriodoInicio(), pagamento.getAulasPacote());
+        // A data em que o paciente já tinha aula de outra cobrança conta no pacote, sem aula nesta (#243).
+        long ocupadas = datas.stream()
+                .filter(data -> aulaRepository.existsByPacienteAndDataAndPagamentoIdNot(
+                        pagamento.getPaciente(), data, pagamento.getId()))
+                .count();
+        int manter = (int) Math.min(aulas.size(), datas.size() - ocupadas);
+        List<Aula> ficam = new ArrayList<>(aulas.subList(0, manter));
+        List<Aula> saem = aulas.subList(manter, aulas.size());
+
+        saem.forEach(aula -> exigirIntocada(aula, convertidas, hoje));
+        aulaRepository.deleteAll(saem);
+
+        List<BloqueioAgenda> feriados = bloqueioAgendaRepository.findFeriadosDiaInteiroQueIntersectam(
+                aulas.get(0).getData(), aulas.get(aulas.size() - 1).getData());
+        for (Aula aula : ficam) {
+            if (pagamento.dataReservada(aula.getData()) != aula.isReservada()) {
+                exigirIntocada(aula, convertidas, hoje);
+                alternarReserva(aula, feriados);
+            }
+        }
+
+        if (datas.size() > aulasAnterior) {
+            ficam.addAll(aulaRepository.saveAll(novasAulas(pagamento, datas.subList(aulasAnterior, datas.size()))));
+        }
+        ratearValorBase(pagamento, ficam);
+    }
+
+    /** Mesma precedência da geração: a reservada vence o feriado, e a que deixa de ser reservada pode ser de feriado. */
+    private void alternarReserva(Aula aula, List<BloqueioAgenda> feriados) {
+        if (aula.isReservada()) {
+            aula.converterReserva(aula.getValorBase());
+            feriadoQueCobre(feriados, aula.getData()).ifPresent(b -> marcarFeriado(aula, b));
+            return;
+        }
+        boolean eraFeriado = aula.isFeriado();
+        if (eraFeriado) {
+            aula.desmarcarFeriado();
+        }
+        aula.marcarReservada();
+        if (eraFeriado) {
+            // No feriado o profissional é atribuído sem conferir vaga; a reservada ocupa a vaga.
+            liberarProfissionalSemVaga(aula);
+        }
+    }
+
+    /**
+     * Apaga as aulas de uma cobrança em aberto que vai ser excluída (#284).
+     *
+     * @param convertidas ids das aulas da cobrança que têm cobrança complementar (#263)
+     * @throws ConflictException ({@code 409}) se alguma já aconteceu, é de feriado, foi confirmada ou tem sessão
+     */
+    @Transactional
+    public void excluirAulasDaCobranca(List<Aula> aulas, Set<Long> convertidas, LocalDate hoje) {
+        for (Aula aula : aulas) {
+            if (aula.isFeriado()) {
+                throw aulaTocada(aula, "é de feriado");
+            }
+            exigirIntocada(aula, convertidas, hoje);
+        }
+        aulaRepository.deleteAll(aulas);
+    }
+
+    /**
+     * A aula de cobrança em aberto pode ser apagada ou trocar de situação sem desfazer um registro. A reservada e a de
+     * feriado nascem realizadas sem ter acontecido: só contam a partir da data.
+     */
+    private void exigirIntocada(Aula aula, Set<Long> convertidas, LocalDate hoje) {
+        boolean realizadaSoNaData = aula.isReservada() || aula.isFeriado();
+        if (realizadaSoNaData && aula.getData().isBefore(hoje)) {
+            throw aulaTocada(aula, aula.isFeriado() ? "é de feriado e a data já passou" : "é reservada e já passou");
+        }
+        if (aula.isRealizada() && !realizadaSoNaData) {
+            throw aulaTocada(aula, "já foi realizada");
+        }
+        if (aula.getStatusConfirmacao() != StatusConfirmacao.PENDENTE) {
+            throw aulaTocada(aula, "tem confirmação ou ausência registrada");
+        }
+        if (convertidas.contains(aula.getId())) {
+            throw aulaTocada(aula, "foi convertida de reservada e tem cobrança complementar");
+        }
+        if (sessaoRepository.findByAulaId(aula.getId()).isPresent()) {
+            throw aulaTocada(aula, "tem sessão vinculada");
+        }
+    }
+
+    private static ConflictException aulaTocada(Aula aula, String motivo) {
+        return new ConflictException("A aula de %s não pode ser alterada: %s".formatted(aula.getData(), motivo));
     }
 
     /**

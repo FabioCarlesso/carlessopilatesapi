@@ -207,9 +207,9 @@ Para cada cliente ativo com pacote fixo vigente ou já vendido:
    Faturas pagas de pacotes encerrados são histórico e ficam de fora. Os períodos seguem o ciclo mensal da API,
    ancorados no início do pacote vigente; a fatura de um pacote conhecido usa o início dele, o que cobre os pacotes
    bimestrais (uma fatura a cada dois meses).
-3. **Faturas pagas** são confirmadas com a data e a forma do seufisio (data futura vira hoje), o que gera as aulas. As
-   em aberto ficam `PENDENTE`, e o scheduler as marca `VENCIDO`: a agenda desses alunos só aparece quando o pagamento
-   for confirmado no sistema novo.
+3. **Faturas pagas** são confirmadas com a data e a forma do seufisio (data futura vira hoje), e as em
+   aberto ficam `PENDENTE` até o scheduler marcá-las `VENCIDO`.
+   Desde a #284 as aulas nascem na criação do pagamento, pago ou não.
 4. **Ajuste das aulas**: a API guarda um horário por plano, então as aulas dos dias com outro horário são remarcadas;
    a profissional do horário é vinculada às aulas futuras, e aulas passadas com sessão importada naquela data são
    marcadas como realizadas por ela. Esse passo depende das profissionais cadastradas na API e roda de novo a cada

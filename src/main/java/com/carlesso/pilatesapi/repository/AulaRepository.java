@@ -20,7 +20,10 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
 
     boolean existsByPacienteAndData(Paciente paciente, LocalDate data);
 
-    /** O pagamento já tem aulas: a exclusão da cobrança em aberto (#272) recusa, em vez de violar a FK. */
+    /** A data está ocupada por aula de outra cobrança do paciente: conta no pacote sem gerar aula (#243, #284). */
+    boolean existsByPacienteAndDataAndPagamentoIdNot(Paciente paciente, LocalDate data, Long pagamentoId);
+
+    /** O pagamento já tem aulas: a confirmação não as gera de novo (#284). */
     boolean existsByPagamentoId(Long pagamentoId);
 
     Optional<Aula> findByIdAndPacienteAtivoTrue(Long id);

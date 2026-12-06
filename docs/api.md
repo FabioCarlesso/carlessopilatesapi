@@ -227,12 +227,12 @@ pagamento copiam esse horário. Sem ele, as aulas nascem sem horário e ficam fo
 
 | Método | Endpoint | Descrição |
 |---|---|---|
-| `POST` | `/pagamentos` | Criar pagamento (PENDENTE) |
+| `POST` | `/pagamentos` | Criar pagamento (`PENDENTE`) e gerar as aulas do pacote (#284) |
 | `GET` | `/pagamentos/{id}` | Buscar pagamento por ID |
 | `GET` | `/pagamentos/paciente/{id}` | Listar pagamentos do paciente (paginado) |
-| `PATCH` | `/pagamentos/{id}/pagar` | Confirmar pagamento e gerar aulas; aceita `dataPagamento` e `formaPagamento` opcionais no corpo |
+| `PATCH` | `/pagamentos/{id}/pagar` | Confirmar pagamento (as aulas já nasceram na criação, #284); aceita `dataPagamento` e `formaPagamento` opcionais no corpo |
 | `PATCH` | `/pagamentos/{id}/pacote` | Ajustar o pacote (`aulasPacote`, `valor` opcional) de uma cobrança ainda não paga — mês proporcional (#262) |
-| `DELETE` | `/pagamentos/{id}` | Excluir pagamento `PENDENTE` ou `VENCIDO` lançado por engano, com os contatos de cobrança dele (#272) |
+| `DELETE` | `/pagamentos/{id}` | Excluir pagamento `PENDENTE` ou `VENCIDO` lançado por engano, com os contatos de cobrança e as aulas dele (#272, #284) |
 | `PATCH` | `/pagamentos/{id}/correcao` | Corrigir valor e, opcionalmente, reduzir o pacote de um pagamento já pago, com `motivo` (#267, `ADMIN`) |
 | `GET` | `/pagamentos/{id}/correcoes` | Histórico de correções do pagamento, da mais recente para a mais antiga (#267, `ADMIN`) |
 | `GET` | `/pagamentos` | Listagem global paginada (gestão de inadimplência, `ADMIN`); filtros `status`, `vencimentoDe`, `vencimentoAte`, `pacienteId` e `formaPagamento` |
@@ -276,9 +276,10 @@ PATCH /pagamentos/42/pacote
   cima). Ex.: R$ 400 × 5 ÷ 8 = R$ 250,00. Quem calcula uma sugestão na tela deve usar a mesma ordem — multiplicar
   antes de dividir —, senão o centavo pode divergir (R$ 200 × 5 ÷ 12 = R$ 83,33, e não 5 × R$ 16,67).
 - `valor` abaixo do valor do plano só é aceito com pacote reduzido; com o pacote cheio continua `400`.
-- O `PATCH` só ajusta cobrança `PENDENTE` ou `VENCIDO` (`PAGO` → `409`: as aulas já foram geradas) e só a mais
+- O `PATCH` só ajusta cobrança `PENDENTE` ou `VENCIDO` (`PAGO` → `409`: use a correção) e só a mais
   recente do plano (`422`: mudar o fim de uma cobrança que já tem sucessora abriria buraco ou sobreposição). O
-  `periodoFim` é recalculado; o `periodoInicio` não muda. Autorização: a mesma do restante de `/pagamentos/**`.
+  `periodoFim` é recalculado; o `periodoInicio` não muda. As aulas acompanham o pacote novo (#284), com `409` se isso mexeria em aula
+  realizada, confirmada ou com sessão, ou se a cobrança tem aula convertida de reservada. Autorização: a mesma do restante de `/pagamentos/**`.
 
 ### Reserva de horário
 
@@ -339,8 +340,9 @@ Cobrança `PENDENTE` ou `VENCIDO` lançada por engano é apagada pela área de c
 DELETE /pagamentos/42
 ```
 
-- `204` sem corpo. Os contatos de cobrança do pagamento são apagados junto.
-- `409`: pagamento já pago (use `PATCH /pagamentos/{id}/correcao`) ou com aulas vinculadas.
+- `204` sem corpo. Os contatos de cobrança e as aulas do pagamento são apagados junto (#284).
+- `409`: pagamento já pago (use `PATCH /pagamentos/{id}/correcao`) ou com aula realizada, de feriado,
+  reservada com data passada, confirmada, convertida ou com sessão. Nada é apagado.
 - `422`: cobrança `COMPLEMENTO` de aula convertida.
 - Autorização: a mesma do restante de `/pagamentos/**` (`ADMIN`, `RECEPCAO`, `FINANCEIRO`).
 
