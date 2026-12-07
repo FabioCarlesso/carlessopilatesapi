@@ -61,9 +61,11 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
                        AND (anterior.data < a.data OR (anterior.data = a.data AND anterior.id <= a.id))),
                     (SELECT COUNT(doPacote) FROM Aula doPacote WHERE doPacote.pagamento.id = a.pagamento.id),
                     a.modalidade,
-                    a.observacao)
+                    a.observacao,
+                    pagamento.status)
             FROM Aula a
             JOIN a.paciente paciente
+            JOIN a.pagamento pagamento
             LEFT JOIN a.profissional profissional
             LEFT JOIN SessaoPilates sessao ON sessao.aula = a
             LEFT JOIN EvolucaoSessao evolucao ON evolucao.sessao = sessao
@@ -160,8 +162,8 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
      * <p>Projeta direto no DTO em vez de devolver entidades porque carregar uma
      * {@code Aula} arrasta {@code pagamento} → {@code plano} → {@code diasSemana}
      * (a cadeia é toda EAGER) e a coleção de dias vira um select por plano — um
-     * N+1 numa listagem que só precisa do {@code pagamento.id}. Como
-     * {@code a.pagamento.id} é a própria FK, nem join gera.
+     * N+1 numa listagem que só precisa do id e do status do pagamento (#286), que
+     * saem de um único join.
      *
      * <p>{@code sessaoId} e {@code temEvolucao} (#246) vêm de {@code LEFT JOIN}s com a sessão vinculada e a evolução
      * dela, ambas únicas por aula ({@code sessoes_pilates.aula_id} e {@code evolucoes_sessao.sessao_id} são UNIQUE):
