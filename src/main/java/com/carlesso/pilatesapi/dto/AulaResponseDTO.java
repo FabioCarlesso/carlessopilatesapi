@@ -5,10 +5,13 @@ import com.carlesso.pilatesapi.entity.Profissional;
 import com.carlesso.pilatesapi.entity.enums.DesfechoAusencia;
 import com.carlesso.pilatesapi.entity.enums.ModalidadeAula;
 import com.carlesso.pilatesapi.entity.enums.StatusConfirmacao;
+import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
+import com.carlesso.pilatesapi.security.SomenteCobrancaSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import tools.jackson.databind.annotation.JsonSerialize;
 
 public record AulaResponseDTO(
         Long id,
@@ -45,7 +48,14 @@ public record AulaResponseDTO(
                 Long numeroNoPacote,
         @Schema(description = "Quantas aulas o pagamento da aula tem (o \"4\" de \"1/4\")") Long aulasPacote,
         @Schema(description = "Onde a aula acontece (#276)") ModalidadeAula modalidade,
-        @Schema(description = "Observação curta da agenda (#276)") String observacao) {
+        @Schema(description = "Observação curta da agenda (#276)") String observacao,
+        @Schema(
+                        description =
+                                "Situação gravada do pagamento da aula (#286); nula para quem não acessa cobranças"
+                                        + " (`PROFISSIONAL` sem outro papel)",
+                        nullable = true)
+                @JsonSerialize(using = SomenteCobrancaSerializer.class)
+                StatusPagamento statusPagamento) {
 
     /**
      * Monta a resposta a partir da entidade. O vínculo com a sessão vem à parte porque fica do lado da sessão
@@ -80,7 +90,8 @@ public record AulaResponseDTO(
                 numeroNoPacote,
                 aulasPacote,
                 aula.getModalidade(),
-                aula.getObservacao());
+                aula.getObservacao(),
+                aula.getPagamento().getStatus());
     }
 
     /** Aula sem confirmação registrada nem detalhes: o formato anterior à #275. */
@@ -122,6 +133,7 @@ public record AulaResponseDTO(
                 null,
                 null,
                 ModalidadeAula.PRESENCIAL,
+                null,
                 null);
     }
 

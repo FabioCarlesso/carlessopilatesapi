@@ -445,6 +445,10 @@ Desde a #275, toda aula na resposta traz também:
 Desde a #276, toda aula traz também `modalidade` (`PRESENCIAL`, `ONLINE` ou `DOMICILIAR`; padrão `PRESENCIAL`) e
 `observacao` (até 200 caracteres, opcional).
 
+Desde a #286, toda aula traz também `statusPagamento` (`PENDENTE`, `PAGO` ou `VENCIDO`), a situação da cobrança da aula,
+só para quem acessa cobranças (`ADMIN`, `RECEPCAO`, `FINANCEIRO`); para o `PROFISSIONAL` sem outro papel vem `null`. É
+o status gravado: a cobrança que venceu continua `PENDENTE` até o scheduler marcá-la `VENCIDO`.
+
 ### Modalidade e observação
 
 `PATCH /aulas/{id}/detalhes` com `{"modalidade": "ONLINE", "observacao": "09/12 apenas"}` devolve a aula atualizada. O
