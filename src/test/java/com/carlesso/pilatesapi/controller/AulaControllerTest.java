@@ -578,7 +578,8 @@ class AulaControllerTest {
                         .content(objectMapper.writeValueAsString(new AtendimentoRequestDTO(
                                 null,
                                 null,
-                                new AtendimentoEvolucaoDTO(null, null, null, null, 11, null, null, null, null, null)))))
+                                new AtendimentoEvolucaoDTO(
+                                        null, null, null, null, 11, null, null, null, null, null, null)))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.campos[0].campo").value(containsString("dorAntes")));
 

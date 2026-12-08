@@ -152,6 +152,8 @@ class AtendimentoIntegrationTest extends PostgresTestcontainerSupport {
         assertThat(atendimento.sessao().horario()).isEqualTo(LocalTime.of(8, 0));
         assertThat(atendimento.sessao().profissionalId()).isEqualTo(camila.getId());
         assertThat(atendimento.evolucao().dorAntes()).isEqualTo(4);
+        assertThat(atendimento.evolucao().relatosQueixasPaciente()).isEqualTo("Dor lombar ao acordar");
+        assertThat(atendimento.evolucao().respostaPaciente()).isEqualTo("Boa");
         assertThat(atendimento.evolucao().profissionalNome()).isEqualTo("Camila");
         // Sem dataHoraRegistro no pedido, vale o relógio do estúdio.
         assertThat(atendimento.evolucao().dataHoraRegistro()).isEqualTo(AGORA);
@@ -160,6 +162,9 @@ class AtendimentoIntegrationTest extends PostgresTestcontainerSupport {
         assertThat(gravada.isRealizada()).isTrue();
         assertThat(evolucaoRepository.existsBySessaoId(atendimento.sessao().id()))
                 .isTrue();
+        assertThat(evolucaoRepository.findBySessaoId(atendimento.sessao().id()))
+                .hasValueSatisfying(gravadaNoBanco ->
+                        assertThat(gravadaNoBanco.getRelatosQueixasPaciente()).isEqualTo("Dor lombar ao acordar"));
     }
 
     @Test
@@ -479,7 +484,17 @@ class AtendimentoIntegrationTest extends PostgresTestcontainerSupport {
 
     private static AtendimentoEvolucaoDTO evolucao(int dorAntes) {
         return new AtendimentoEvolucaoDTO(
-                null, "Ponte", "Reformer", "2 molas vermelhas", dorAntes, 0, "Boa", null, null, null);
+                null,
+                "Ponte",
+                "Reformer",
+                "2 molas vermelhas",
+                dorAntes,
+                0,
+                "Dor lombar ao acordar",
+                "Boa",
+                null,
+                null,
+                null);
     }
 
     private Paciente paciente(String nome, boolean ativo) {

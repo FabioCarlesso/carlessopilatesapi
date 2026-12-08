@@ -94,7 +94,9 @@ class EvolucaoSessaoServiceTest {
         e.setEquipamentosUtilizados("Reformer");
         e.setDorAntes(5);
         e.setDorDepois(2);
+        e.setRelatosQueixasPaciente("Dor lombar ao acordar");
         e.setRespostaPaciente("Boa evolução");
+        e.setOrientacoes("Manter exercícios");
         e.setDataCriacao(LocalDateTime.of(2026, 5, 10, 10, 30));
         setId(e, EvolucaoSessao.class, 1L);
         return e;
@@ -109,6 +111,7 @@ class EvolucaoSessaoServiceTest {
                 null,
                 5,
                 2,
+                "Dor lombar ao acordar",
                 "Boa evolução",
                 null,
                 "Manter exercícios",
@@ -152,6 +155,7 @@ class EvolucaoSessaoServiceTest {
         assertThat(response.sessaoId()).isEqualTo(1L);
         assertThat(response.dorAntes()).isEqualTo(5);
         assertThat(response.dorDepois()).isEqualTo(2);
+        assertThat(response.relatosQueixasPaciente()).isEqualTo("Dor lombar ao acordar");
         assertThat(response.respostaPaciente()).isEqualTo("Boa evolução");
         verify(evolucaoRepository).save(any(EvolucaoSessao.class));
     }
@@ -210,7 +214,7 @@ class EvolucaoSessaoServiceTest {
         when(sessaoRepository.findByIdComPaciente(99L)).thenReturn(Optional.empty());
 
         var dto = new EvolucaoSessaoRequestDTO(
-                99L, LocalDateTime.now(), null, null, null, null, null, null, null, null, null);
+                99L, LocalDateTime.now(), null, null, null, null, null, null, null, null, null, null);
 
         assertThatThrownBy(() -> service.criar(dto))
                 .isInstanceOf(ResourceNotFoundException.class)
@@ -341,8 +345,12 @@ class EvolucaoSessaoServiceTest {
         when(evolucaoRepository.findByIdComSessao(1L)).thenReturn(Optional.of(e));
         when(evolucaoRepository.saveAndFlush(e)).thenReturn(e);
 
-        var dto = new EvolucaoSessaoUpdateDTO(
-                null, "Reformer, Chair", null, "Mola 3", 3, 1, "Melhorou muito", null, null, null, null);
+        var dto = new EvolucaoSessaoUpdateDTO();
+        dto.setExerciciosRealizados("Reformer, Chair");
+        dto.setCargasMolas("Mola 3");
+        dto.setDorAntes(3);
+        dto.setDorDepois(1);
+        dto.setRespostaPaciente("Melhorou muito");
 
         EvolucaoSessaoResponseDTO response = service.atualizar(1L, dto);
 
@@ -351,6 +359,33 @@ class EvolucaoSessaoServiceTest {
         assertThat(response.dorAntes()).isEqualTo(3);
         assertThat(response.dorDepois()).isEqualTo(1);
         assertThat(response.respostaPaciente()).isEqualTo("Melhorou muito");
+        // Ausentes do corpo: mantidos.
+        assertThat(response.equipamentosUtilizados()).isEqualTo("Reformer");
+        assertThat(response.relatosQueixasPaciente()).isEqualTo("Dor lombar ao acordar");
+        assertThat(response.orientacoes()).isEqualTo("Manter exercícios");
+    }
+
+    @Test
+    void atualizar_campoNuloOuEmBranco_apagaOValorEMantemOsAusentes() {
+        EvolucaoSessao e = evolucao(sessao(paciente()));
+        when(evolucaoRepository.findByIdComSessao(1L)).thenReturn(Optional.of(e));
+        when(evolucaoRepository.saveAndFlush(e)).thenReturn(e);
+
+        var dto = new EvolucaoSessaoUpdateDTO();
+        dto.setDataHoraRegistro(null);
+        dto.setDorAntes(null);
+        dto.setRelatosQueixasPaciente(null);
+        dto.setRespostaPaciente("   ");
+
+        EvolucaoSessaoResponseDTO response = service.atualizar(1L, dto);
+
+        assertThat(response.dorAntes()).isNull();
+        assertThat(response.relatosQueixasPaciente()).isNull();
+        assertThat(response.respostaPaciente()).isNull();
+        // Obrigatória: nulo não apaga.
+        assertThat(response.dataHoraRegistro()).isEqualTo(LocalDateTime.of(2026, 5, 10, 10, 30));
+        assertThat(response.dorDepois()).isEqualTo(2);
+        assertThat(response.orientacoes()).isEqualTo("Manter exercícios");
     }
 
     @Test
@@ -364,8 +399,8 @@ class EvolucaoSessaoServiceTest {
         s.getProfissional().setNome("Outro Nome");
         s.getProfissional().setNumeroRegistro("999999-X");
 
-        var dto = new EvolucaoSessaoUpdateDTO(
-                null, "Reformer, Chair", null, null, null, null, null, null, null, null, null);
+        var dto = new EvolucaoSessaoUpdateDTO();
+        dto.setExerciciosRealizados("Reformer, Chair");
 
         EvolucaoSessaoResponseDTO response = service.atualizar(1L, dto);
 
@@ -378,7 +413,7 @@ class EvolucaoSessaoServiceTest {
     void atualizar_comEvolucaoInexistente_deveLancarResourceNotFoundException() {
         when(evolucaoRepository.findByIdComSessao(99L)).thenReturn(Optional.empty());
 
-        var dto = new EvolucaoSessaoUpdateDTO(null, null, null, null, null, null, null, null, null, null, null);
+        var dto = new EvolucaoSessaoUpdateDTO();
 
         assertThatThrownBy(() -> service.atualizar(99L, dto))
                 .isInstanceOf(ResourceNotFoundException.class)

@@ -60,6 +60,7 @@ public class EvolucaoSessaoService {
         evolucao.setCargasMolas(dto.cargasMolas());
         evolucao.setDorAntes(dto.dorAntes());
         evolucao.setDorDepois(dto.dorDepois());
+        evolucao.setRelatosQueixasPaciente(dto.relatosQueixasPaciente());
         evolucao.setRespostaPaciente(dto.respostaPaciente());
         evolucao.setIntercorrencias(dto.intercorrencias());
         evolucao.setOrientacoes(dto.orientacoes());
@@ -97,19 +98,9 @@ public class EvolucaoSessaoService {
     @Transactional
     public EvolucaoSessaoResponseDTO atualizar(Long id, EvolucaoSessaoUpdateDTO dto) {
         EvolucaoSessao evolucao = encontrar(id);
-        VersaoGuard.exigirVersaoAtual(dto.version(), evolucao.getVersion(), EvolucaoSessao.class, id);
+        VersaoGuard.exigirVersaoAtual(dto.getVersion(), evolucao.getVersion(), EvolucaoSessao.class, id);
 
-        if (dto.dataHoraRegistro() != null) evolucao.setDataHoraRegistro(dto.dataHoraRegistro());
-        if (dto.exerciciosRealizados() != null) evolucao.setExerciciosRealizados(dto.exerciciosRealizados());
-        if (dto.equipamentosUtilizados() != null) evolucao.setEquipamentosUtilizados(dto.equipamentosUtilizados());
-        if (dto.cargasMolas() != null) evolucao.setCargasMolas(dto.cargasMolas());
-        if (dto.dorAntes() != null) evolucao.setDorAntes(dto.dorAntes());
-        if (dto.dorDepois() != null) evolucao.setDorDepois(dto.dorDepois());
-        if (dto.respostaPaciente() != null) evolucao.setRespostaPaciente(dto.respostaPaciente());
-        if (dto.intercorrencias() != null) evolucao.setIntercorrencias(dto.intercorrencias());
-        if (dto.orientacoes() != null) evolucao.setOrientacoes(dto.orientacoes());
-        if (dto.observacoesFisioterapeuta() != null)
-            evolucao.setObservacoesFisioterapeuta(dto.observacoesFisioterapeuta());
+        dto.aplicarEm(evolucao);
 
         return EvolucaoSessaoResponseDTO.from(evolucaoRepository.saveAndFlush(evolucao));
     }

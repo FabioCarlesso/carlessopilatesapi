@@ -489,7 +489,8 @@ da mais antiga para a mais nova. Remarcar a aula a tira da lista.
     "dataHoraRegistro": "2026-11-18T08:50:00",
     "exerciciosRealizados": "...", "equipamentosUtilizados": "...", "cargasMolas": "...",
     "dorAntes": 3, "dorDepois": 1,
-    "respostaPaciente": "...", "intercorrencias": "...", "orientacoes": "...", "observacoesFisioterapeuta": "..."
+    "relatosQueixasPaciente": "...", "respostaPaciente": "...", "intercorrencias": "...", "orientacoes": "...",
+    "observacoesFisioterapeuta": "..."
   }
 }
 ```
@@ -857,7 +858,7 @@ liberando a vista para uma nova análise.
 | `GET` | `/evolucoes-sessao/{id}` | Buscar evolução por ID |
 | `GET` | `/evolucoes-sessao/sessao/{sessaoId}` | Buscar evolução pela sessão vinculada |
 | `GET` | `/evolucoes-sessao/paciente/{pacienteId}` | Listar evoluções do paciente, da sessão mais recente para a mais antiga |
-| `PUT` | `/evolucoes-sessao/{id}` | Atualizar dados da evolução |
+| `PUT` | `/evolucoes-sessao/{id}` | Atualizar dados da evolução (parcial): campo ausente mantém; campo opcional com `null` ou texto em branco apaga (#290) |
 | `GET` | `/evolucoes-sessao/{id}/pdf` | Exportar a evolução em PDF, com a identificação do paciente e do fisioterapeuta (#250) |
 
 A resposta traz `profissionalId`, `profissionalNome` e `profissionalNumeroRegistro`: um **snapshot** do profissional
@@ -865,6 +866,8 @@ da sessão, congelado no momento do registro. Editar depois o cadastro do profis
 gravadas, e o `PUT` acima preserva os três campos. Sessões sem profissional vinculado geram evolução com os três
 campos `null`. Evoluções anteriores à migration `V32` têm `profissionalNumeroRegistro` `null`, já que o dado não
 existia à época do registro.
+
+`relatosQueixasPaciente` (#289) é texto livre e opcional; nas evoluções anteriores à `V64` vem `null`.
 
 ## Prontuário em PDF
 

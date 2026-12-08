@@ -69,6 +69,7 @@ O projeto utiliza **Flyway** para versionamento e execução automática das mig
 | `V61__add_modalidade_observacao_aula.sql` | Modalidade e observação da aula (#276). Em `aulas`, adiciona `modalidade` (`VARCHAR(20)`, não nulo, padrão `PRESENCIAL`, que vale para todas as aulas existentes; `CHECK ck_aulas_modalidade` em `PRESENCIAL`/`ONLINE`/`DOMICILIAR`) e `observacao` (`VARCHAR(200)`, opcional). Sem backfill |
 | `V62__create_recados_table.sql` | Recados da equipe (#277): tabela `recados` com `texto` (`VARCHAR(500)`), `profissional_id` (FK opcional para `profissionais`, indexada; nulo = geral), `paciente_id` (FK opcional para `pacientes`), `data_lembrete`, `resolvido` (padrão `false`), `resolvido_por`, `resolvido_em`, `version` e a auditoria de `EntidadeAuditavel`. `CHECK ck_recados_resolucao`: `resolvido_em` presente se e só se resolvido. Índice `(resolvido, data_lembrete)`. Tabela nova, sem backfill |
 | `V63__add_cor_profissionais.sql` | Cor do profissional na agenda (#278). Em `profissionais`, adiciona `cor` (`VARCHAR(7)`, opcional; `CHECK ck_profissionais_cor`: nula ou `#RRGGBB` em maiúsculas). Todos os profissionais existentes ficam sem cor, e o FE cai na paleta automática. Sem backfill |
+| `V64__add_relatos_queixas_evolucao.sql` | Relatos e queixas do paciente na evolução (#289). Em `evolucoes_sessao`, adiciona `relatos_queixas_paciente` (`TEXT`, opcional). As evoluções existentes ficam sem o campo. Sem backfill |
 
 ## Migrations de seed (`db/seed/`) — apenas perfil `dev`
 

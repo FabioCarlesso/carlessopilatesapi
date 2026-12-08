@@ -175,6 +175,7 @@ public class AtendimentoService {
                 evolucao.cargasMolas(),
                 evolucao.dorAntes(),
                 evolucao.dorDepois(),
+                evolucao.relatosQueixasPaciente(),
                 evolucao.respostaPaciente(),
                 evolucao.intercorrencias(),
                 evolucao.orientacoes(),

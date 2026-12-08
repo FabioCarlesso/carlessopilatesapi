@@ -572,7 +572,7 @@ a aula que ela registra (`sessoes_pilates.aula_id`).
 - Consultas e atualizações de evolução não filtram por `sessao.paciente.ativo`
 - `GET /evolucoes-sessao/paciente/{pacienteId}` devolve o histórico completo do paciente em uma única chamada, ordenado por `sessao.data DESC`, `sessao.horario DESC NULLS LAST`, `sessao.id DESC`. É a única listagem por paciente que ficou fora da paginação da #100 (motivo abaixo)
 - Paciente existente sem nenhuma evolução recebe `200` com lista vazia; apenas paciente inexistente retorna `404`
-- Atualização parcial: apenas campos não-nulos do DTO de update são aplicados
+- Atualização parcial ([#290](https://github.com/FabioCarlesso/carlessopilatesapi/issues/290)): o campo ausente do corpo mantém o valor; o campo opcional enviado como `null`, ou texto em branco, é apagado. `dataHoraRegistro` é obrigatória, e `null` a mantém
 - Ao excluir uma sessão, a evolução vinculada é removida junto
 - `dataCriacao`/`criadoPor` são registrados na criação e `dataAtualizacao`/`alteradoPor` em cada atualização ([auditoria](#auditoria-de-criação-e-alteração))
 
