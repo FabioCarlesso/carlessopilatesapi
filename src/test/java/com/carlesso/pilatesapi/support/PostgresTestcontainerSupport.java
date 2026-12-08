@@ -37,6 +37,10 @@ public abstract class PostgresTestcontainerSupport {
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.datasource.driver-class-name", POSTGRES::getDriverClassName);
+        // Cada contexto em cache mantém o próprio pool neste mesmo container: com as 10 conexões ociosas padrão do
+        // Hikari, a suíte esgota o max_connections (100) do PostgreSQL. O máximo segue 10 pelos testes de concorrência.
+        registry.add("spring.datasource.hikari.minimum-idle", () -> "1");
+        registry.add("spring.datasource.hikari.idle-timeout", () -> "10000");
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
         registry.add("spring.flyway.enabled", () -> "true");
         registry.add("spring.flyway.locations", () -> "classpath:db/migration");
