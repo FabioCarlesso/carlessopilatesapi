@@ -45,7 +45,9 @@ A suíte usa dois bancos, conforme o que cada teste precisa exercitar:
   container **singleton** (reaproveitado por toda a suíte) e deixa o **Flyway** criar o
   schema, igual à produção. Assim as migrations são exercitadas pelos testes e recursos
   como o **índice parcial de unicidade** da V23 (`WHERE email/cpf IS NOT NULL`), que não
-  existe no H2, ficam cobertos.
+  existe no H2, ficam cobertos. Cada contexto Spring em cache tem o próprio pool nesse
+  container; por isso a base reduz as conexões ociosas, para a suíte não esgotar o
+  `max_connections` do PostgreSQL.
 
 Desde o Spring Boot 4 os slices de teste vêm em módulos separados, e o `pom.xml` declara o par `-test` de cada starter
 em vez do `spring-boot-starter-test` sozinho: `webmvc-test` (`@WebMvcTest`, `@AutoConfigureMockMvc`), `data-jpa-test`
