@@ -88,7 +88,8 @@ public class EvolucaoSessaoController {
 
     @Operation(
             summary = "Atualizar evolução",
-            description = "Atualiza os dados da evolução clínica. Apenas os campos enviados serão alterados. "
+            description = "Atualiza os dados da evolução clínica. Apenas os campos enviados serão alterados: "
+                    + "o campo ausente mantém o valor, e o campo opcional com null (ou texto em branco) é apagado. "
                     + "O snapshot do profissional gravado na criação é preservado.")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Evolução atualizada com sucesso"),

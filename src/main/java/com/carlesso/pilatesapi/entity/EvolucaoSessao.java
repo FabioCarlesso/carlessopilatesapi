@@ -49,6 +49,9 @@ public class EvolucaoSessao extends EntidadeAuditavel {
     private Integer dorDepois;
 
     @Column(columnDefinition = "TEXT")
+    private String relatosQueixasPaciente;
+
+    @Column(columnDefinition = "TEXT")
     private String respostaPaciente;
 
     @Column(columnDefinition = "TEXT")
@@ -148,6 +151,14 @@ public class EvolucaoSessao extends EntidadeAuditavel {
 
     public void setDorDepois(Integer dorDepois) {
         this.dorDepois = dorDepois;
+    }
+
+    public String getRelatosQueixasPaciente() {
+        return relatosQueixasPaciente;
+    }
+
+    public void setRelatosQueixasPaciente(String relatosQueixasPaciente) {
+        this.relatosQueixasPaciente = relatosQueixasPaciente;
     }
 
     public String getRespostaPaciente() {

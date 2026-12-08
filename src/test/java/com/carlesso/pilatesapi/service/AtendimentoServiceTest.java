@@ -97,7 +97,9 @@ class AtendimentoServiceTest {
         service.registrar(
                 1L,
                 new AtendimentoRequestDTO(
-                        null, null, new AtendimentoEvolucaoDTO(null, null, null, null, 3, 1, null, null, null, null)));
+                        null,
+                        null,
+                        new AtendimentoEvolucaoDTO(null, null, null, null, 3, 1, null, null, null, null, null)));
 
         ArgumentCaptor<SessaoPilates> sessao = ArgumentCaptor.forClass(SessaoPilates.class);
         verify(sessaoRepository).saveAndFlush(sessao.capture());
@@ -158,7 +160,7 @@ class AtendimentoServiceTest {
                                 null,
                                 null,
                                 new AtendimentoEvolucaoDTO(
-                                        null, null, null, null, null, null, null, null, null, null))))
+                                        null, null, null, null, null, null, null, null, null, null, null))))
                 .isInstanceOf(ConflictException.class);
         verify(aulaService, never()).marcarRealizada(any(), any());
         verify(evolucaoService, never()).criar(any());

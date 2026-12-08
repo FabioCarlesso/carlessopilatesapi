@@ -492,6 +492,8 @@ public class ProntuarioPdfExporterService {
                 numero(evolucao.getDorAntes()),
                 "Dor depois (0–10): ",
                 numero(evolucao.getDorDepois()),
+                "Relatos e queixas do paciente: ",
+                evolucao.getRelatosQueixasPaciente(),
                 "Resposta do paciente: ",
                 evolucao.getRespostaPaciente(),
                 "Intercorrências: ",

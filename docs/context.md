@@ -230,6 +230,7 @@ Relacionamento `@ManyToOne` com `Paciente`, `Profissional` (nullable) e `PlanoTr
 | `cargas_molas` | TEXT | — |
 | `dor_antes` | INTEGER | nullable, CHECK 0..10 |
 | `dor_depois` | INTEGER | nullable, CHECK 0..10 |
+| `relatos_queixas_paciente` | TEXT | — |
 | `resposta_paciente` | TEXT | — |
 | `intercorrencias` | TEXT | — |
 | `orientacoes` | TEXT | — |

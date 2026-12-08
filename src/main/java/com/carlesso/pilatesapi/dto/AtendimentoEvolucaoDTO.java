@@ -17,6 +17,7 @@ public record AtendimentoEvolucaoDTO(
         String cargasMolas,
         @Min(0) @Max(10) Integer dorAntes,
         @Min(0) @Max(10) Integer dorDepois,
+        String relatosQueixasPaciente,
         String respostaPaciente,
         String intercorrencias,
         String orientacoes,

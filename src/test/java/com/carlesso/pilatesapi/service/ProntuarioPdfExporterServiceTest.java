@@ -186,6 +186,21 @@ class ProntuarioPdfExporterServiceTest {
     }
 
     @Test
+    void exportarEvolucao_trazRelatosEQueixasAntesDaResposta_soQuandoPreenchidos() throws Exception {
+        EvolucaoSessao evolucao = evolucao(LocalDate.of(2026, 3, 10), "Paula Mendes", "350544-F", "Ponte");
+        evolucao.setRespostaPaciente("Tolerou bem");
+
+        assertThat(texto(exporter.exportarEvolucao(paciente(), evolucao, GERADO_EM)))
+                .doesNotContain("Relatos e queixas");
+
+        evolucao.setRelatosQueixasPaciente("Dor lombar ao acordar");
+
+        assertThat(texto(exporter.exportarEvolucao(paciente(), evolucao, GERADO_EM)))
+                .containsSubsequence(
+                        "Relatos e queixas do paciente: Dor lombar ao acordar", "Resposta do paciente: Tolerou bem");
+    }
+
+    @Test
     void descreverPeriodo_cobreOsLadosAbertos() {
         assertThat(ProntuarioPdfExporterService.descreverPeriodo(LocalDate.of(2026, 1, 1), null))
                 .isEqualTo("a partir de 01/01/2026");

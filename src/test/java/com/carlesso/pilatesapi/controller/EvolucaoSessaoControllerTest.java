@@ -1,8 +1,10 @@
 package com.carlesso.pilatesapi.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -10,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.carlesso.pilatesapi.dto.EvolucaoSessaoRequestDTO;
 import com.carlesso.pilatesapi.dto.EvolucaoSessaoResponseDTO;
 import com.carlesso.pilatesapi.dto.EvolucaoSessaoUpdateDTO;
+import com.carlesso.pilatesapi.entity.EvolucaoSessao;
 import com.carlesso.pilatesapi.exception.BusinessException;
 import com.carlesso.pilatesapi.exception.ConflictException;
 import com.carlesso.pilatesapi.exception.ResourceNotFoundException;
@@ -19,6 +22,7 @@ import com.carlesso.pilatesapi.service.JwtService;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -59,6 +63,7 @@ class EvolucaoSessaoControllerTest {
                 null,
                 5,
                 2,
+                "Dor lombar ao acordar",
                 "Boa evolução",
                 null,
                 "Manter exercícios",
@@ -79,6 +84,7 @@ class EvolucaoSessaoControllerTest {
                 null,
                 5,
                 2,
+                "Dor lombar ao acordar",
                 "Boa evolução",
                 null,
                 "Manter exercícios",
@@ -98,6 +104,7 @@ class EvolucaoSessaoControllerTest {
                 .andExpect(jsonPath("$.sessaoId").value(1))
                 .andExpect(jsonPath("$.dorAntes").value(5))
                 .andExpect(jsonPath("$.dorDepois").value(2))
+                .andExpect(jsonPath("$.relatosQueixasPaciente").value("Dor lombar ao acordar"))
                 .andExpect(jsonPath("$.respostaPaciente").value("Boa evolução"))
                 .andExpect(jsonPath("$.profissionalId").value(7))
                 .andExpect(jsonPath("$.profissionalNome").value("Paula Mendes"))
@@ -107,7 +114,7 @@ class EvolucaoSessaoControllerTest {
     @Test
     void criar_semSessaoId_deveRetornar400() throws Exception {
         var dto = new EvolucaoSessaoRequestDTO(
-                null, LocalDateTime.now(), null, null, null, null, null, null, null, null, null);
+                null, LocalDateTime.now(), null, null, null, null, null, null, null, null, null, null);
 
         mvc.perform(post("/evolucoes-sessao")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -117,7 +124,7 @@ class EvolucaoSessaoControllerTest {
 
     @Test
     void criar_semDataHoraRegistro_deveRetornar400() throws Exception {
-        var dto = new EvolucaoSessaoRequestDTO(1L, null, null, null, null, null, null, null, null, null, null);
+        var dto = new EvolucaoSessaoRequestDTO(1L, null, null, null, null, null, null, null, null, null, null, null);
 
         mvc.perform(post("/evolucoes-sessao")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -128,7 +135,7 @@ class EvolucaoSessaoControllerTest {
     @Test
     void criar_comDorForaDaEscala_deveRetornar400() throws Exception {
         var dto = new EvolucaoSessaoRequestDTO(
-                1L, LocalDateTime.now(), null, null, null, 11, null, null, null, null, null);
+                1L, LocalDateTime.now(), null, null, null, 11, null, null, null, null, null, null);
 
         mvc.perform(post("/evolucoes-sessao")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -225,6 +232,7 @@ class EvolucaoSessaoControllerTest {
                 null,
                 7,
                 4,
+                null,
                 "Relatou cansaço",
                 null,
                 null,
@@ -281,6 +289,7 @@ class EvolucaoSessaoControllerTest {
                 "Mola 3",
                 3,
                 1,
+                null,
                 "Melhorou muito",
                 null,
                 "Manter exercícios",
@@ -292,8 +301,8 @@ class EvolucaoSessaoControllerTest {
                 null);
         when(service.atualizar(eq(1L), any())).thenReturn(updated);
 
-        var dto = new EvolucaoSessaoUpdateDTO(
-                null, "Reformer, Chair", null, "Mola 3", 3, 1, "Melhorou muito", null, null, null, null);
+        var dto = new EvolucaoSessaoUpdateDTO();
+        dto.setExerciciosRealizados("Reformer, Chair");
 
         mvc.perform(put("/evolucoes-sessao/1")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -307,7 +316,8 @@ class EvolucaoSessaoControllerTest {
 
     @Test
     void atualizar_comDorForaDaEscala_deveRetornar400() throws Exception {
-        var dto = new EvolucaoSessaoUpdateDTO(null, null, null, null, -1, null, null, null, null, null, null);
+        var dto = new EvolucaoSessaoUpdateDTO();
+        dto.setDorAntes(-1);
 
         mvc.perform(put("/evolucoes-sessao/1")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -319,13 +329,92 @@ class EvolucaoSessaoControllerTest {
     void atualizar_comEvolucaoInexistente_deveRetornar404() throws Exception {
         when(service.atualizar(eq(99L), any())).thenThrow(new ResourceNotFoundException("Evolução não encontrada: 99"));
 
-        var dto = new EvolucaoSessaoUpdateDTO(
-                null, "Novo exercício", null, null, null, null, null, null, null, null, null);
+        var dto = new EvolucaoSessaoUpdateDTO();
+        dto.setExerciciosRealizados("Novo exercício");
 
         mvc.perform(put("/evolucoes-sessao/99")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(dto)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail").value("Evolução não encontrada: 99"));
+    }
+
+    /** JSON bruto: montar o DTO em Java não distingue o campo ausente do {@code null}. */
+    @Test
+    void atualizar_distingueCampoAusenteDeNuloNoCorpo() throws Exception {
+        when(service.atualizar(eq(1L), any())).thenReturn(responseDTO());
+
+        mvc.perform(
+                        put("/evolucoes-sessao/1")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                {"dataHoraRegistro": null, "dorAntes": null, "relatosQueixasPaciente": null,
+                                 "respostaPaciente": "  ", "intercorrencias": "Cãibra", "version": 3}
+                                """))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<EvolucaoSessaoUpdateDTO> dto = ArgumentCaptor.forClass(EvolucaoSessaoUpdateDTO.class);
+        verify(service).atualizar(eq(1L), dto.capture());
+        assertThat(dto.getValue().getVersion()).isEqualTo(3L);
+
+        EvolucaoSessao evolucao = evolucaoPreenchida();
+        dto.getValue().aplicarEm(evolucao);
+
+        assertThat(evolucao.getDorAntes()).isNull();
+        assertThat(evolucao.getRelatosQueixasPaciente()).isNull();
+        assertThat(evolucao.getRespostaPaciente()).isNull();
+        assertThat(evolucao.getIntercorrencias()).isEqualTo("Cãibra");
+        assertThat(evolucao.getDataHoraRegistro()).isEqualTo(LocalDateTime.of(2026, 5, 10, 10, 30));
+        assertThat(evolucao.getDorDepois()).isEqualTo(2);
+        assertThat(evolucao.getExerciciosRealizados()).isEqualTo("exercícios");
+        assertThat(evolucao.getEquipamentosUtilizados()).isEqualTo("equipamentos");
+        assertThat(evolucao.getCargasMolas()).isEqualTo("cargas");
+        assertThat(evolucao.getOrientacoes()).isEqualTo("orientações");
+        assertThat(evolucao.getObservacoesFisioterapeuta()).isEqualTo("observações");
+    }
+
+    @Test
+    void atualizar_todosOsOpcionaisNulos_apagaTodos() throws Exception {
+        EvolucaoSessao evolucao = evolucaoPreenchida();
+        mapper.readValue(
+                        """
+                        {"exerciciosRealizados": null, "equipamentosUtilizados": null, "cargasMolas": null,
+                         "dorAntes": null, "dorDepois": null, "relatosQueixasPaciente": null,
+                         "respostaPaciente": null, "intercorrencias": null, "orientacoes": null,
+                         "observacoesFisioterapeuta": null}
+                        """,
+                        EvolucaoSessaoUpdateDTO.class)
+                .aplicarEm(evolucao);
+
+        assertThat(evolucao)
+                .extracting(
+                        EvolucaoSessao::getExerciciosRealizados,
+                        EvolucaoSessao::getEquipamentosUtilizados,
+                        EvolucaoSessao::getCargasMolas,
+                        EvolucaoSessao::getDorAntes,
+                        EvolucaoSessao::getDorDepois,
+                        EvolucaoSessao::getRelatosQueixasPaciente,
+                        EvolucaoSessao::getRespostaPaciente,
+                        EvolucaoSessao::getIntercorrencias,
+                        EvolucaoSessao::getOrientacoes,
+                        EvolucaoSessao::getObservacoesFisioterapeuta)
+                .containsOnlyNulls();
+    }
+
+    private EvolucaoSessao evolucaoPreenchida() {
+        EvolucaoSessao evolucao = new EvolucaoSessao();
+        evolucao.setDataHoraRegistro(LocalDateTime.of(2026, 5, 10, 10, 30));
+        evolucao.setExerciciosRealizados("exercícios");
+        evolucao.setEquipamentosUtilizados("equipamentos");
+        evolucao.setCargasMolas("cargas");
+        evolucao.setDorAntes(5);
+        evolucao.setDorDepois(2);
+        evolucao.setRelatosQueixasPaciente("relatos");
+        evolucao.setRespostaPaciente("resposta");
+        evolucao.setIntercorrencias("intercorrências");
+        evolucao.setOrientacoes("orientações");
+        evolucao.setObservacoesFisioterapeuta("observações");
+        return evolucao;
     }
 }
