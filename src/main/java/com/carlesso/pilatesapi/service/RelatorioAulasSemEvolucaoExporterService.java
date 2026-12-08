@@ -1,6 +1,7 @@
 package com.carlesso.pilatesapi.service;
 
 import com.carlesso.pilatesapi.dto.RelatorioAulasSemEvolucaoDTO;
+import com.carlesso.pilatesapi.dto.SituacaoAulaSemEvolucao;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.LocalDate;
@@ -16,15 +17,21 @@ import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Service;
 
-/** Exportação em XLSX do relatório de aulas realizadas sem evolução (#234): abas Resumo e Aulas. */
+/** Exportação em XLSX do relatório de aulas sem evolução (#234, #293): abas Resumo e Aulas. */
 @Service
 public class RelatorioAulasSemEvolucaoExporterService {
 
-    private static final String TITULO = "Aulas realizadas sem evolução";
+    private static final String TITULO = "Aulas sem evolução";
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-    private static final String[] CABECALHO = {"Data", "Horário", "Paciente", "Profissional"};
+    private static final String[] CABECALHO = {
+        "Data", "Horário", "Paciente", "Profissional", "Situação", "Dias de atraso"
+    };
+
+    private static final String[] CABECALHO_RESUMO = {
+        "Profissional", "Pendentes", "Não marcadas", "Realizadas sem evolução", "Com evolução", "Total", "Em dia"
+    };
 
     public String nomeArquivo(LocalDate inicio, LocalDate fim) {
         return "relatorio-aulas-sem-evolucao-" + inicio + "-" + fim + ".xlsx";
@@ -65,39 +72,35 @@ public class RelatorioAulasSemEvolucaoExporterService {
                 relatorio.periodo().inicio().format(DATE) + " até "
                         + relatorio.periodo().fim().format(DATE));
         rowIndex = chaveValor(sheet, rowIndex, "Profissional", filtroProfissional(relatorio));
+        rowIndex = chaveValor(sheet, rowIndex, "Situação", filtroSituacao(relatorio));
         rowIndex = chaveValor(sheet, rowIndex, "Gerado em", relatorio.geradoEm().format(DATE_TIME));
-        rowIndex = chaveValor(
-                sheet,
-                rowIndex,
-                "Aulas sem evolução",
-                String.valueOf(relatorio.resumo().totalAulas()));
+        RelatorioAulasSemEvolucaoDTO.Resumo resumo = relatorio.resumo();
+        rowIndex = chaveValor(sheet, rowIndex, "Pendentes", String.valueOf(resumo.totalAulas()));
+        rowIndex = chaveValor(sheet, rowIndex, "Não marcadas", String.valueOf(resumo.naoMarcadas()));
+        rowIndex =
+                chaveValor(sheet, rowIndex, "Realizadas sem evolução", String.valueOf(resumo.realizadasSemEvolucao()));
+        rowIndex = chaveValor(sheet, rowIndex, "Em dia", emDia(resumo));
         rowIndex++;
 
-        Row header = sheet.createRow(rowIndex++);
-        Cell profissional = header.createCell(0);
-        profissional.setCellValue("Profissional");
-        profissional.setCellStyle(headerStyle);
-        Cell quantidade = header.createCell(1);
-        quantidade.setCellValue("Aulas");
-        quantidade.setCellStyle(headerStyle);
-        for (RelatorioAulasSemEvolucaoDTO.TotalPorProfissional total :
-                relatorio.resumo().porProfissional()) {
+        cabecalho(sheet.createRow(rowIndex++), CABECALHO_RESUMO, headerStyle);
+        for (RelatorioAulasSemEvolucaoDTO.TotalPorProfissional total : resumo.porProfissional()) {
             Row row = sheet.createRow(rowIndex++);
             row.createCell(0).setCellValue(total.profissionalNome());
             row.createCell(1).setCellValue(total.quantidade());
+            row.createCell(2).setCellValue(total.naoMarcadas());
+            row.createCell(3).setCellValue(total.realizadasSemEvolucao());
+            row.createCell(4).setCellValue(total.comEvolucao());
+            row.createCell(5).setCellValue(total.totalConsideradas());
+            row.createCell(6).setCellValue(percentual(total.percentualEmDia()));
         }
 
-        sheet.autoSizeColumn(0);
-        sheet.autoSizeColumn(1);
+        for (int i = 0; i < CABECALHO_RESUMO.length; i++) {
+            sheet.autoSizeColumn(i);
+        }
     }
 
     private void preencherAulas(Sheet sheet, RelatorioAulasSemEvolucaoDTO relatorio, CellStyle headerStyle) {
-        Row header = sheet.createRow(0);
-        for (int i = 0; i < CABECALHO.length; i++) {
-            Cell cell = header.createCell(i);
-            cell.setCellValue(CABECALHO[i]);
-            cell.setCellStyle(headerStyle);
-        }
+        cabecalho(sheet.createRow(0), CABECALHO, headerStyle);
 
         int rowIndex = 1;
         for (RelatorioAulasSemEvolucaoDTO.AulaSemEvolucao aula : relatorio.aulas()) {
@@ -110,14 +113,25 @@ public class RelatorioAulasSemEvolucaoExporterService {
                             aula.profissionalNome() == null
                                     ? RelatorioAulasSemEvolucaoService.SEM_PROFISSIONAL
                                     : aula.profissionalNome());
+            row.createCell(4).setCellValue(situacao(aula.situacao()));
+            row.createCell(5).setCellValue(aula.diasAtraso());
         }
-        long quantidade = relatorio.resumo().totalAulas();
+        // As linhas, e não o resumo: o filtro de situação só vale para elas.
+        int quantidade = relatorio.aulas().size();
         Cell rotulo = sheet.createRow(rowIndex).createCell(0);
         rotulo.setCellValue("Total (" + quantidade + (quantidade == 1 ? " aula)" : " aulas)"));
         rotulo.setCellStyle(headerStyle);
 
         for (int i = 0; i < CABECALHO.length; i++) {
             sheet.autoSizeColumn(i);
+        }
+    }
+
+    private static void cabecalho(Row row, String[] titulos, CellStyle estilo) {
+        for (int i = 0; i < titulos.length; i++) {
+            Cell cell = row.createCell(i);
+            cell.setCellValue(titulos[i]);
+            cell.setCellStyle(estilo);
         }
     }
 
@@ -134,6 +148,30 @@ public class RelatorioAulasSemEvolucaoExporterService {
             return "todos";
         }
         return filtros.profissionalNome() == null ? "#" + filtros.profissionalId() : filtros.profissionalNome();
+    }
+
+    private static String filtroSituacao(RelatorioAulasSemEvolucaoDTO relatorio) {
+        SituacaoAulaSemEvolucao situacao = relatorio.filtros().situacao();
+        return situacao == null ? "todas" : situacao(situacao);
+    }
+
+    private static String situacao(SituacaoAulaSemEvolucao situacao) {
+        return switch (situacao) {
+            case NAO_MARCADA -> "Não marcada";
+            case REALIZADA_SEM_EVOLUCAO -> "Realizada sem evolução";
+        };
+    }
+
+    private static String emDia(RelatorioAulasSemEvolucaoDTO.Resumo resumo) {
+        if (resumo.percentualEmDia() == null) {
+            return "-";
+        }
+        return resumo.comEvolucao() + " de " + resumo.totalConsideradas() + " (" + percentual(resumo.percentualEmDia())
+                + ")";
+    }
+
+    private static String percentual(Integer valor) {
+        return valor == null ? "-" : valor + "%";
     }
 
     private static String horario(LocalTime horario) {

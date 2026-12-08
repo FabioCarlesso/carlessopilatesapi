@@ -171,6 +171,36 @@ public interface PagamentoRepository extends JpaRepository<Pagamento, Long>, Jpa
             """)
     List<Pagamento> findRecebidosNoPeriodo(@Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim);
 
+    /**
+     * Cobrança de pacote que vai mais longe de cada paciente ativo, em qualquer plano e status: a cobertura do relatório
+     * de planos sem cobrança (#292). Contar os outros planos evita apontar quem só trocou de plano no meio do período
+     * (#266); em aberto também conta, porque já foi lançada. Uma linha por paciente; no empate, a de maior id.
+     */
+    @Query(
+            """
+            select p.id as pagamentoId, p.paciente.id as pacienteId, p.periodoFim as periodoFim,
+                   p.aulasPacote as aulasPacote
+            from Pagamento p
+            where p.paciente.ativo = true
+              and p.tipo = com.carlesso.pilatesapi.entity.enums.TipoCobranca.PACOTE
+              and not exists (
+                  select 1 from Pagamento o
+                  where o.paciente.id = p.paciente.id
+                    and o.tipo = com.carlesso.pilatesapi.entity.enums.TipoCobranca.PACOTE
+                    and (o.periodoFim > p.periodoFim or (o.periodoFim = p.periodoFim and o.id > p.id)))
+            """)
+    List<CoberturaPacienteProjection> findCoberturaDosPacientesAtivos();
+
+    interface CoberturaPacienteProjection {
+        Long getPagamentoId();
+
+        Long getPacienteId();
+
+        LocalDate getPeriodoFim();
+
+        Integer getAulasPacote();
+    }
+
     interface TotalPagamentosProjection {
         long getQuantidade();
 

@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+import com.carlesso.pilatesapi.config.AgendaProperties;
 import com.carlesso.pilatesapi.dto.RelatorioAulasSemEvolucaoDTO;
 import com.carlesso.pilatesapi.dto.RelatorioAulasSemEvolucaoDTO.AulaSemEvolucao;
 import com.carlesso.pilatesapi.dto.RelatorioAulasSemEvolucaoDTO.TotalPorProfissional;
+import com.carlesso.pilatesapi.dto.SituacaoAulaSemEvolucao;
 import com.carlesso.pilatesapi.entity.Aula;
 import com.carlesso.pilatesapi.entity.EvolucaoSessao;
 import com.carlesso.pilatesapi.entity.Paciente;
@@ -14,7 +16,9 @@ import com.carlesso.pilatesapi.entity.Pagamento;
 import com.carlesso.pilatesapi.entity.Plano;
 import com.carlesso.pilatesapi.entity.Profissional;
 import com.carlesso.pilatesapi.entity.SessaoPilates;
+import com.carlesso.pilatesapi.entity.enums.DesfechoAusencia;
 import com.carlesso.pilatesapi.entity.enums.FrequenciaSemanal;
+import com.carlesso.pilatesapi.entity.enums.StatusConfirmacao;
 import com.carlesso.pilatesapi.entity.enums.StatusPagamento;
 import com.carlesso.pilatesapi.entity.enums.StatusSessao;
 import com.carlesso.pilatesapi.entity.enums.TipoContrato;
@@ -63,16 +67,17 @@ class RelatorioAulasSemEvolucaoServiceIntegrationTest extends PostgresTestcontai
     void setUp() {
         Clock relogio = Clock.fixed(
                 LocalDate.of(2026, 11, 25).atTime(10, 0).atZone(FUSO).toInstant(), FUSO);
-        service = new RelatorioAulasSemEvolucaoService(aulaRepository, profissionalRepository, relogio);
+        service = new RelatorioAulasSemEvolucaoService(
+                aulaRepository, profissionalRepository, new AgendaProperties(60, 3), relogio);
     }
 
     @Test
-    void gerar_listaSoAsRealizadasSemSessaoComEvolucaoNoDia() {
+    void gerar_listaAsRealizadasEAsNaoMarcadasSemEvolucao() {
         montarMassa();
 
-        RelatorioAulasSemEvolucaoDTO relatorio = service.gerar(INICIO, FIM, null);
+        RelatorioAulasSemEvolucaoDTO relatorio = service.gerar(INICIO, FIM, null, null);
 
-        // Fora: com evolução (mesmo paciente e data), não realizada, fora do período, evolução em outra data e
+        // Fora: com evolução (mesmo paciente e data) e fora do período. Evolução em outra data e
         // evolução de outro paciente no dia não salvam a aula.
         assertThat(relatorio.aulas())
                 .extracting(
@@ -84,8 +89,9 @@ class RelatorioAulasSemEvolucaoServiceIntegrationTest extends PostgresTestcontai
                         tuple("Bruno", LocalDate.of(2026, 11, 1), LocalTime.of(8, 0), "Camila"),
                         tuple("Ana", LocalDate.of(2026, 11, 3), LocalTime.of(7, 0), "Claudia"),
                         tuple("Carla", LocalDate.of(2026, 11, 3), null, null),
+                        tuple("Bruno", LocalDate.of(2026, 11, 10), LocalTime.of(8, 0), "Camila"),
                         tuple("Ana", LocalDate.of(2026, 11, 30), LocalTime.of(9, 0), "Camila"));
-        assertThat(relatorio.resumo().totalAulas()).isEqualTo(4);
+        assertThat(relatorio.resumo().totalAulas()).isEqualTo(5);
         assertThat(relatorio.filtros().profissionalId()).isNull();
         assertThat(relatorio.periodo().inicio()).isEqualTo(INICIO);
     }
@@ -98,7 +104,7 @@ class RelatorioAulasSemEvolucaoServiceIntegrationTest extends PostgresTestcontai
         sessao(ana, LocalDate.of(2026, 11, 10), false);
         limpar();
 
-        assertThat(service.gerar(INICIO, FIM, null).aulas())
+        assertThat(service.gerar(INICIO, FIM, null, null).aulas())
                 .extracting(AulaSemEvolucao::pacienteNome)
                 .containsExactly("Ana");
     }
@@ -108,7 +114,7 @@ class RelatorioAulasSemEvolucaoServiceIntegrationTest extends PostgresTestcontai
         montarMassa();
 
         List<TotalPorProfissional> resumo =
-                service.gerar(INICIO, FIM, null).resumo().porProfissional();
+                service.gerar(INICIO, FIM, null, null).resumo().porProfissional();
 
         assertThat(resumo)
                 .extracting(
@@ -116,45 +122,167 @@ class RelatorioAulasSemEvolucaoServiceIntegrationTest extends PostgresTestcontai
                         TotalPorProfissional::profissionalNome,
                         TotalPorProfissional::quantidade)
                 .containsExactly(
-                        tuple(camila.getId(), "Camila", 2L),
+                        tuple(camila.getId(), "Camila", 3L),
                         tuple(claudia.getId(), "Claudia", 1L),
                         tuple(null, "Sem profissional", 1L));
         assertThat(resumo.stream().mapToLong(TotalPorProfissional::quantidade).sum())
-                .isEqualTo(4);
+                .isEqualTo(5);
     }
 
     @Test
     void gerar_filtroDeProfissional_restringeAsLinhasEOResumo() {
         montarMassa();
 
-        RelatorioAulasSemEvolucaoDTO relatorio = service.gerar(INICIO, FIM, camila.getId());
+        RelatorioAulasSemEvolucaoDTO relatorio = service.gerar(INICIO, FIM, camila.getId(), null);
 
         assertThat(relatorio.aulas())
                 .extracting(AulaSemEvolucao::profissionalId)
                 .containsOnly(camila.getId())
-                .hasSize(2);
+                .hasSize(3);
         assertThat(relatorio.resumo().porProfissional())
                 .extracting(TotalPorProfissional::profissionalNome, TotalPorProfissional::quantidade)
-                .containsExactly(tuple("Camila", 2L));
+                .containsExactly(tuple("Camila", 3L));
         assertThat(relatorio.filtros().profissionalNome()).isEqualTo("Camila");
     }
 
     @Test
     void gerar_periodoSemAulas_retornaVazio() {
-        RelatorioAulasSemEvolucaoDTO relatorio = service.gerar(INICIO, FIM, null);
+        RelatorioAulasSemEvolucaoDTO relatorio = service.gerar(INICIO, FIM, null, null);
 
         assertThat(relatorio.aulas()).isEmpty();
         assertThat(relatorio.resumo().totalAulas()).isZero();
         assertThat(relatorio.resumo().porProfissional()).isEmpty();
+        assertThat(relatorio.resumo().percentualEmDia()).isNull();
     }
 
     @Test
     void gerar_periodoInvalido_recusa() {
-        assertThatThrownBy(() -> service.gerar(FIM, INICIO, null)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.gerar(LocalDate.of(2025, 11, 1), FIM, null))
+        assertThatThrownBy(() -> service.gerar(FIM, INICIO, null, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.gerar(LocalDate.of(2025, 11, 1), FIM, null, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("366");
-        assertThatThrownBy(() -> service.gerar(null, FIM, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.gerar(null, FIM, null, null)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** Relógio em 25/11/2026 10:00, aula de 60 minutos: a das 09:00 acabou de terminar. */
+    @Test
+    void gerar_naoMarcada_soDepoisDoFimDoHorario() {
+        LocalDate hoje = LocalDate.of(2026, 11, 25);
+        aula(entityManager.persist(paciente("Ana", true)), hoje.minusDays(1), null, null, false);
+        aula(entityManager.persist(paciente("Ana", true)), hoje.minusDays(1), LocalTime.of(20, 0), null, false);
+        aula(entityManager.persist(paciente("Ana", true)), hoje, LocalTime.of(9, 0), null, false);
+        aula(entityManager.persist(paciente("Ana", true)), hoje, LocalTime.of(9, 1), null, false);
+        aula(entityManager.persist(paciente("Ana", true)), hoje, null, null, false);
+        aula(entityManager.persist(paciente("Ana", true)), hoje.plusDays(1), LocalTime.of(8, 0), null, false);
+        limpar();
+
+        assertThat(service.gerar(INICIO, FIM, null, null).aulas())
+                .extracting(
+                        AulaSemEvolucao::data,
+                        AulaSemEvolucao::horario,
+                        AulaSemEvolucao::situacao,
+                        AulaSemEvolucao::diasAtraso)
+                .containsExactly(
+                        tuple(hoje.minusDays(1), LocalTime.of(20, 0), SituacaoAulaSemEvolucao.NAO_MARCADA, 1L),
+                        tuple(hoje.minusDays(1), null, SituacaoAulaSemEvolucao.NAO_MARCADA, 1L),
+                        tuple(hoje, LocalTime.of(9, 0), SituacaoAulaSemEvolucao.NAO_MARCADA, 0L));
+    }
+
+    @Test
+    void gerar_naoMarcada_exigePacienteAtivo() {
+        Paciente inativa = entityManager.persist(paciente("Carla", false));
+        aula(inativa, LocalDate.of(2026, 11, 10), LocalTime.of(8, 0), null, false);
+        aula(inativa, LocalDate.of(2026, 11, 11), LocalTime.of(8, 0), null, true);
+        limpar();
+
+        assertThat(service.gerar(INICIO, FIM, null, null).aulas())
+                .extracting(AulaSemEvolucao::data, AulaSemEvolucao::situacao)
+                .containsExactly(tuple(LocalDate.of(2026, 11, 11), SituacaoAulaSemEvolucao.REALIZADA_SEM_EVOLUCAO));
+    }
+
+    @Test
+    void gerar_naoMarcadaComEvolucao_contaComoEmDia() {
+        Paciente ana = entityManager.persist(paciente("Ana", true));
+        aula(ana, LocalDate.of(2026, 11, 10), LocalTime.of(8, 0), null, false);
+        sessao(ana, LocalDate.of(2026, 11, 10), true);
+        limpar();
+
+        RelatorioAulasSemEvolucaoDTO relatorio = service.gerar(INICIO, FIM, null, null);
+
+        assertThat(relatorio.aulas()).isEmpty();
+        assertThat(relatorio.resumo().comEvolucao()).isEqualTo(1);
+        assertThat(relatorio.resumo().percentualEmDia()).isEqualTo(100);
+    }
+
+    @Test
+    void gerar_feriadoReservadaENaoVem_foraDasLinhasEDosTotais() {
+        Paciente ana = entityManager.persist(paciente("Ana", true));
+        LocalDate dia = LocalDate.of(2026, 11, 10);
+        aula(ana, dia, LocalTime.of(8, 0), null, false)
+                .registrarConfirmacao(
+                        StatusConfirmacao.NAO_VEM, DesfechoAusencia.REPOSICAO, null, "x", dia.atTime(8, 0));
+        aula(ana, dia.plusDays(1), LocalTime.of(9, 0), null, true).marcarReservada();
+        aula(ana, dia.plusDays(2), LocalTime.of(10, 0), null, true).marcarFeriado(null);
+        // Com evolução no dia elas também não contam como em dia.
+        for (int i = 0; i < 3; i++) {
+            sessao(ana, dia.plusDays(i), true);
+        }
+        limpar();
+
+        RelatorioAulasSemEvolucaoDTO relatorio = service.gerar(INICIO, FIM, null, null);
+
+        assertThat(relatorio.aulas()).isEmpty();
+        assertThat(relatorio.resumo().totalConsideradas()).isZero();
+    }
+
+    @Test
+    void gerar_totais_fechamNoResumoEPorProfissional() {
+        montarMassa();
+        Paciente dora = entityManager.persist(paciente("Dora", true));
+        Profissional beatriz = entityManager.persist(profissional("Beatriz"));
+        aula(dora, LocalDate.of(2026, 11, 12), LocalTime.of(8, 0), beatriz, true);
+        sessao(dora, LocalDate.of(2026, 11, 12), true);
+        limpar();
+
+        var resumo = service.gerar(INICIO, FIM, null, null).resumo();
+
+        assertThat(resumo.porProfissional())
+                .extracting(
+                        TotalPorProfissional::profissionalNome,
+                        TotalPorProfissional::comEvolucao,
+                        TotalPorProfissional::naoMarcadas,
+                        TotalPorProfissional::realizadasSemEvolucao,
+                        TotalPorProfissional::totalConsideradas,
+                        TotalPorProfissional::percentualEmDia)
+                .containsExactly(
+                        // Em dia também aparece.
+                        tuple("Beatriz", 1L, 0L, 0L, 1L, 100),
+                        tuple("Camila", 1L, 1L, 2L, 4L, 25),
+                        tuple("Claudia", 0L, 0L, 1L, 1L, 0),
+                        tuple("Sem profissional", 0L, 0L, 1L, 1L, 0));
+        assertThat(resumo.totalConsideradas()).isEqualTo(7);
+        assertThat(resumo.comEvolucao()).isEqualTo(2);
+        assertThat(resumo.naoMarcadas()).isEqualTo(1);
+        assertThat(resumo.realizadasSemEvolucao()).isEqualTo(4);
+        // 2 de 7 = 28,57%, para baixo.
+        assertThat(resumo.percentualEmDia()).isEqualTo(28);
+
+        var soCamila = service.gerar(INICIO, FIM, camila.getId(), null).resumo();
+        assertThat(soCamila.totalConsideradas()).isEqualTo(4);
+        assertThat(soCamila.comEvolucao()).isEqualTo(1);
+    }
+
+    @Test
+    void gerar_filtroDeSituacao_restringeAsLinhasENaoOResumo() {
+        montarMassa();
+
+        RelatorioAulasSemEvolucaoDTO relatorio = service.gerar(INICIO, FIM, null, SituacaoAulaSemEvolucao.NAO_MARCADA);
+
+        assertThat(relatorio.aulas())
+                .extracting(AulaSemEvolucao::situacao)
+                .containsExactly(SituacaoAulaSemEvolucao.NAO_MARCADA);
+        assertThat(relatorio.resumo().totalAulas()).isEqualTo(5);
+        assertThat(relatorio.filtros().situacao()).isEqualTo(SituacaoAulaSemEvolucao.NAO_MARCADA);
     }
 
     private void montarMassa() {
@@ -179,8 +307,9 @@ class RelatorioAulasSemEvolucaoServiceIntegrationTest extends PostgresTestcontai
         sessao(bruno, LocalDate.of(2026, 11, 3), true);
         // Sem profissional e sem horário: aparece, no grupo próprio e depois das aulas com horário do dia.
         aula(carla, LocalDate.of(2026, 11, 3), null, null, true);
-        // Não realizada e fora do período: não aparecem.
+        // Já passou e ninguém marcou: aparece.
         aula(bruno, LocalDate.of(2026, 11, 10), LocalTime.of(8, 0), camila, false);
+        // Fora do período: não aparecem.
         aula(bruno, LocalDate.of(2026, 10, 31), LocalTime.of(8, 0), camila, true);
         aula(bruno, LocalDate.of(2026, 12, 1), LocalTime.of(8, 0), camila, true);
         limpar();
@@ -213,7 +342,7 @@ class RelatorioAulasSemEvolucaoServiceIntegrationTest extends PostgresTestcontai
         return profissional;
     }
 
-    private void aula(
+    private Aula aula(
             Paciente paciente, LocalDate data, LocalTime horario, Profissional profissional, boolean realizada) {
         Aula aula = new Aula();
         aula.setPaciente(paciente);
@@ -222,7 +351,7 @@ class RelatorioAulasSemEvolucaoServiceIntegrationTest extends PostgresTestcontai
         aula.setData(data);
         aula.setHorario(horario);
         aula.setRealizada(realizada);
-        entityManager.persist(aula);
+        return entityManager.persist(aula);
     }
 
     private void sessao(Paciente paciente, LocalDate data, boolean comEvolucao) {
