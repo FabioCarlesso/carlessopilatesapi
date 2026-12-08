@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.carlesso.pilatesapi.dto.PeriodoDTO;
 import com.carlesso.pilatesapi.dto.RelatorioAulasSemEvolucaoDTO;
+import com.carlesso.pilatesapi.dto.SituacaoAulaSemEvolucao;
 import com.carlesso.pilatesapi.service.CustomUserDetailsService;
 import com.carlesso.pilatesapi.service.JwtService;
 import com.carlesso.pilatesapi.service.RelatorioAulasSemEvolucaoExporterService;
@@ -50,7 +51,7 @@ class RelatorioAulasSemEvolucaoControllerTest {
 
     @Test
     void gerar_json_deveRetornarContrato() throws Exception {
-        when(service.gerar(INICIO, FIM, null)).thenReturn(relatorio(null, null));
+        when(service.gerar(INICIO, FIM, null, null)).thenReturn(relatorio(null, null));
 
         mockMvc.perform(get("/api/relatorios/aulas-sem-evolucao")
                         .param("inicio", "2026-10-01")
@@ -69,6 +70,10 @@ class RelatorioAulasSemEvolucaoControllerTest {
                         jsonPath("$.resumo.porProfissional[1].profissionalId").isEmpty())
                 .andExpect(
                         jsonPath("$.resumo.porProfissional[1].profissionalNome").value("Sem profissional"))
+                .andExpect(jsonPath("$.resumo.comEvolucao").value(3))
+                .andExpect(jsonPath("$.resumo.percentualEmDia").value(60))
+                .andExpect(jsonPath("$.aulas[1].situacao").value("NAO_MARCADA"))
+                .andExpect(jsonPath("$.aulas[1].diasAtraso").value(50))
                 .andExpect(jsonPath("$.aulas[0].aulaId").value(11))
                 .andExpect(jsonPath("$.aulas[0].data").value("2026-10-05"))
                 .andExpect(jsonPath("$.aulas[0].horario").value("08:00:00"))
@@ -81,7 +86,7 @@ class RelatorioAulasSemEvolucaoControllerTest {
 
     @Test
     void gerar_comProfissional_repassaAoServico() throws Exception {
-        when(service.gerar(INICIO, FIM, 5L)).thenReturn(relatorio(5L, "Camila"));
+        when(service.gerar(INICIO, FIM, 5L, null)).thenReturn(relatorio(5L, "Camila"));
 
         mockMvc.perform(get("/api/relatorios/aulas-sem-evolucao")
                         .param("inicio", "2026-10-01")
@@ -93,8 +98,29 @@ class RelatorioAulasSemEvolucaoControllerTest {
     }
 
     @Test
+    void situacao_vaiAoServicoNoJsonENoXlsx_eInvalidaRetorna400() throws Exception {
+        when(service.gerar(INICIO, FIM, null, SituacaoAulaSemEvolucao.NAO_MARCADA))
+                .thenReturn(relatorio(null, null));
+        when(exporter.exportarXlsx(any())).thenReturn(new byte[] {1});
+        when(exporter.nomeArquivo(INICIO, FIM)).thenReturn("x.xlsx");
+
+        for (String rota : List.of("", "/xlsx")) {
+            mockMvc.perform(get("/api/relatorios/aulas-sem-evolucao" + rota)
+                            .param("inicio", "2026-10-01")
+                            .param("fim", "2026-11-30")
+                            .param("situacao", "NAO_MARCADA"))
+                    .andExpect(status().isOk());
+        }
+        mockMvc.perform(get("/api/relatorios/aulas-sem-evolucao")
+                        .param("inicio", "2026-10-01")
+                        .param("fim", "2026-11-30")
+                        .param("situacao", "OUTRA"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void exportarXlsx_deveRetornarAnexoComNomeDoPeriodo() throws Exception {
-        when(service.gerar(INICIO, FIM, null)).thenReturn(relatorio(null, null));
+        when(service.gerar(INICIO, FIM, null, null)).thenReturn(relatorio(null, null));
         when(exporter.exportarXlsx(any())).thenReturn(new byte[] {1, 2, 3});
         when(exporter.nomeArquivo(INICIO, FIM)).thenReturn("relatorio-aulas-sem-evolucao-2026-10-01-2026-11-30.xlsx");
 
@@ -119,7 +145,7 @@ class RelatorioAulasSemEvolucaoControllerTest {
 
     @Test
     void gerar_periodoRecusadoPeloServico_retorna400ComDetalhe() throws Exception {
-        when(service.gerar(FIM, INICIO, null))
+        when(service.gerar(FIM, INICIO, null, null))
                 .thenThrow(new IllegalArgumentException("Período inicial não pode ser maior que o período final"));
 
         mockMvc.perform(get("/api/relatorios/aulas-sem-evolucao")
@@ -132,17 +158,39 @@ class RelatorioAulasSemEvolucaoControllerTest {
     private RelatorioAulasSemEvolucaoDTO relatorio(Long profissionalId, String profissionalNome) {
         var aulas = List.of(
                 new RelatorioAulasSemEvolucaoDTO.AulaSemEvolucao(
-                        11L, LocalDate.of(2026, 10, 5), LocalTime.of(8, 0), 7L, "Ana Souza", 5L, "Camila"),
+                        11L,
+                        LocalDate.of(2026, 10, 5),
+                        LocalTime.of(8, 0),
+                        7L,
+                        "Ana Souza",
+                        5L,
+                        "Camila",
+                        SituacaoAulaSemEvolucao.REALIZADA_SEM_EVOLUCAO,
+                        51),
                 new RelatorioAulasSemEvolucaoDTO.AulaSemEvolucao(
-                        12L, LocalDate.of(2026, 10, 6), null, 8L, "Bruno Lima", null, null));
+                        12L,
+                        LocalDate.of(2026, 10, 6),
+                        null,
+                        8L,
+                        "Bruno Lima",
+                        null,
+                        null,
+                        SituacaoAulaSemEvolucao.NAO_MARCADA,
+                        50));
         return new RelatorioAulasSemEvolucaoDTO(
                 new PeriodoDTO(INICIO, FIM),
-                new RelatorioAulasSemEvolucaoDTO.Filtros(profissionalId, profissionalNome),
+                new RelatorioAulasSemEvolucaoDTO.Filtros(profissionalId, profissionalNome, null),
                 new RelatorioAulasSemEvolucaoDTO.Resumo(
                         2,
+                        5,
+                        3,
+                        1,
+                        1,
+                        60,
                         List.of(
-                                new RelatorioAulasSemEvolucaoDTO.TotalPorProfissional(5L, "Camila", 1),
-                                new RelatorioAulasSemEvolucaoDTO.TotalPorProfissional(null, "Sem profissional", 1))),
+                                new RelatorioAulasSemEvolucaoDTO.TotalPorProfissional(5L, "Camila", 1, 4, 3, 0, 1, 75),
+                                new RelatorioAulasSemEvolucaoDTO.TotalPorProfissional(
+                                        null, "Sem profissional", 1, 1, 0, 1, 0, 0))),
                 aulas,
                 LocalDateTime.of(2026, 11, 25, 10, 0));
     }

@@ -186,7 +186,7 @@ class ConfirmacaoAulaIntegrationTest extends PostgresTestcontainerSupport {
         confirmar(ausente, StatusConfirmacao.NAO_VEM, DesfechoAusencia.REALIZADA, null);
         assertThat(aulaService.atribuirProfissional(quarta, camila.getId()).profissionalId())
                 .isEqualTo(camila.getId());
-        assertThat(aulaRepository.findRealizadasSemEvolucao(INICIO, MARCO_FIM))
+        assertThat(aulaRepository.findSemEvolucao(INICIO, MARCO_FIM, MARCO_FIM))
                 .extracting(p -> p.getAulaId())
                 .doesNotContain(ausente);
     }

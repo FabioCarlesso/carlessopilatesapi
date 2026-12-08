@@ -425,23 +425,25 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
     }
 
     /**
-     * Aulas realizadas no período sem evolução registrada, para o relatório de aulas sem evolução (#234). A aula com
-     * sessão vinculada (#246) usa o vínculo: sai do relatório só se a sessão dela tem evolução, ainda que outra sessão
-     * do paciente no mesmo dia tenha. A aula sem vínculo — anterior à #246, ou que a V50 não conseguiu vincular — cai
-     * para a correspondência por paciente + data, contra as sessões avulsas: uma sessão vinculada a outra aula é dela.
-     * Vale só a evolução estruturada ({@code EvolucaoSessao}), não o campo legado {@code sessoes_pilates.evolucao}.
-     * Inclui paciente inativo e aula sem profissional; exclui a de feriado (#244), a reservada (#263) e a de quem avisou
-     * que não vem (#275), que não tiveram atendimento; ordena por
+     * Aulas do período sem evolução registrada, para o relatório de aulas sem evolução (#234, #293): as realizadas e, de
+     * paciente ativo, as não realizadas com data até {@code hoje} — quem chama descarta a de hoje cujo horário não
+     * terminou. A aula com sessão vinculada (#246) usa o vínculo: sai do relatório só se a sessão dela tem evolução,
+     * ainda que outra sessão do paciente no mesmo dia tenha. A aula sem vínculo — anterior à #246, ou que a V50 não
+     * conseguiu vincular — cai para a correspondência por paciente + data, contra as sessões avulsas: uma sessão
+     * vinculada a outra aula é dela. Vale só a evolução estruturada ({@code EvolucaoSessao}), não o campo legado
+     * {@code sessoes_pilates.evolucao}. Inclui a realizada de paciente inativo e a aula sem profissional; exclui a de
+     * feriado (#244), a reservada (#263) e a de quem avisou que não vem (#275), que não tiveram atendimento; ordena por
      * data, horário (sem horário por último) e paciente.
      */
     @Query(
             """
-            SELECT a.id AS aulaId, a.data AS data, a.horario AS horario,
+            SELECT a.id AS aulaId, a.data AS data, a.horario AS horario, a.realizada AS realizada,
                    pa.id AS pacienteId, pa.nome AS pacienteNome,
                    pr.id AS profissionalId, pr.nome AS profissionalNome
             FROM Aula a JOIN a.paciente pa LEFT JOIN a.profissional pr
             LEFT JOIN SessaoPilates vinculada ON vinculada.aula = a
-            WHERE a.realizada = true AND a.feriado = false AND a.reservada = false
+            WHERE (a.realizada = true OR (pa.ativo = true AND a.data <= :hoje))
+              AND a.feriado = false AND a.reservada = false
               AND a.statusConfirmacao <> com.carlesso.pilatesapi.entity.enums.StatusConfirmacao.NAO_VEM
               AND a.data BETWEEN :inicio AND :fim
               AND NOT EXISTS (
@@ -450,6 +452,37 @@ public interface AulaRepository extends JpaRepository<Aula, Long> {
                      OR (vinculada.id IS NULL AND s.aula IS NULL AND s.paciente.id = pa.id AND s.data = a.data))
             ORDER BY a.data ASC, a.horario ASC NULLS LAST, pa.nome ASC, a.id ASC
             """)
-    List<AulaSemEvolucaoProjection> findRealizadasSemEvolucao(
-            @Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim);
+    List<AulaSemEvolucaoProjection> findSemEvolucao(
+            @Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim, @Param("hoje") LocalDate hoje);
+
+    /**
+     * Aulas do período <b>com</b> evolução, por profissional: o complemento de {@link #findSemEvolucao}, com as mesmas
+     * exclusões e a mesma correspondência aula ↔ sessão, para o percentual em dia (#293). Conta também a aula não
+     * realizada que já tem evolução, até {@code hoje}.
+     */
+    @Query(
+            """
+            SELECT pr.id AS profissionalId, pr.nome AS profissionalNome, COUNT(a.id) AS quantidade
+            FROM Aula a JOIN a.paciente pa LEFT JOIN a.profissional pr
+            LEFT JOIN SessaoPilates vinculada ON vinculada.aula = a
+            WHERE (a.realizada = true OR a.data <= :hoje)
+              AND a.feriado = false AND a.reservada = false
+              AND a.statusConfirmacao <> com.carlesso.pilatesapi.entity.enums.StatusConfirmacao.NAO_VEM
+              AND a.data BETWEEN :inicio AND :fim
+              AND EXISTS (
+                  SELECT 1 FROM EvolucaoSessao e JOIN e.sessao s
+                  WHERE (vinculada.id IS NOT NULL AND s.id = vinculada.id)
+                     OR (vinculada.id IS NULL AND s.aula IS NULL AND s.paciente.id = pa.id AND s.data = a.data))
+            GROUP BY pr.id, pr.nome
+            """)
+    List<AulasComEvolucaoProjection> contarComEvolucaoPorProfissional(
+            @Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim, @Param("hoje") LocalDate hoje);
+
+    interface AulasComEvolucaoProjection {
+        Long getProfissionalId();
+
+        String getProfissionalNome();
+
+        long getQuantidade();
+    }
 }

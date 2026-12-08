@@ -140,7 +140,7 @@ class ReservaHorarioIntegrationTest extends PostgresTestcontainerSupport {
         assertThat(aulaRepository.findParaFrequencia(inicio, fim))
                 .extracting(AulaRepository.AulaFrequenciaProjection::getData)
                 .containsExactly(LocalDate.of(2026, 3, 2));
-        assertThat(aulaRepository.findRealizadasSemEvolucao(inicio, fim))
+        assertThat(aulaRepository.findSemEvolucao(inicio, fim, fim))
                 .extracting(AulaSemEvolucaoProjection::getAulaId)
                 .containsExactly(normal);
         assertThat(aulaRepository.findRelatorioPagamentoByProfissionalIdAndPeriodo(camila.getId(), inicio, fim))

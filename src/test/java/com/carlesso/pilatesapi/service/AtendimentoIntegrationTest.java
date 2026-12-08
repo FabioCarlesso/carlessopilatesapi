@@ -344,7 +344,7 @@ class AtendimentoIntegrationTest extends PostgresTestcontainerSupport {
         atendimentoService.registrar(brunoVinculadaSemEvolucao, null);
         limpar();
 
-        assertThat(aulaRepository.findRealizadasSemEvolucao(DIA, DIA))
+        assertThat(aulaRepository.findSemEvolucao(DIA, DIA, DIA))
                 .extracting(AulaSemEvolucaoProjection::getAulaId)
                 .containsExactly(brunoVinculadaSemEvolucao, daviSemVinculo)
                 .doesNotContain(anaVinculadaComEvolucao, carlaSemVinculoEvoluida);

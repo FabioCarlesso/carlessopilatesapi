@@ -108,7 +108,7 @@ class FeriadoAulasIntegrationTest extends PostgresTestcontainerSupport {
         assertThat(deVerdade.isFeriado()).isFalse();
         assertNaoMarcada(outroDia);
         // A aula de feriado não teve atendimento: fica fora do relatório de aulas sem evolução (#234).
-        assertThat(aulaRepository.findRealizadasSemEvolucao(FERIADO, FERIADO))
+        assertThat(aulaRepository.findSemEvolucao(FERIADO, FERIADO, FERIADO))
                 .extracting(p -> p.getAulaId())
                 .containsExactly(realizada);
     }

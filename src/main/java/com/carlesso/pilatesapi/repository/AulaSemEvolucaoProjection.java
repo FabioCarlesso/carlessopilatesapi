@@ -3,7 +3,7 @@ package com.carlesso.pilatesapi.repository;
 import java.time.LocalDate;
 import java.time.LocalTime;
 
-/** Aula realizada sem evolução: ver {@link AulaRepository#findRealizadasSemEvolucao}. */
+/** Aula sem evolução, realizada ou não: ver {@link AulaRepository#findSemEvolucao}. */
 public interface AulaSemEvolucaoProjection {
 
     Long getAulaId();
@@ -11,6 +11,8 @@ public interface AulaSemEvolucaoProjection {
     LocalDate getData();
 
     LocalTime getHorario();
+
+    boolean getRealizada();
 
     Long getPacienteId();
 
