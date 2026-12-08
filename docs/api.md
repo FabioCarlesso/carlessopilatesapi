@@ -89,6 +89,7 @@ da tabela abaixo. Rota que o
 | `/api/relatorios/pacientes` (JSON, PDF e XLSX) | | ✓ | |
 | `/api/relatorios/frequencia` (JSON e XLSX) | | ✓ | |
 | `/api/relatorios/ocupacao` | | ✓ | |
+| `/api/relatorios/planos-sem-cobranca` (JSON e XLSX) | | ✓ | ✓ |
 | `/api/nfse-emitidas`, `/api/relatorios/nfse`, `/api/relatorios/financeiro`, `/api/relatorios/recebimentos` | | | ✓ |
 | `GET /profissionais`, `GET /profissionais/{id}` | ✓ | ✓ | ✓ |
 | `GET /profissionais/{id}/disponibilidades` (e `/verificar`) | ✓ | ✓ | ✓ |
@@ -900,8 +901,10 @@ existia à época do registro.
 | `GET` | `/api/relatorios/recebimentos/xlsx?inicio=&fim=` | Exportar os recebimentos em Excel (XLSX) |
 | `GET` | `/api/relatorios/frequencia?inicio=&fim=` | Frequência e faltas por paciente: previstas, realizadas, faltas e taxa de presença (JSON) |
 | `GET` | `/api/relatorios/frequencia/xlsx?inicio=&fim=` | Exportar a frequência por paciente em Excel (XLSX) |
-| `GET` | `/api/relatorios/aulas-sem-evolucao?inicio=&fim=` | Aulas realizadas sem evolução registrada, com a quantidade por profissional (JSON) |
+| `GET` | `/api/relatorios/aulas-sem-evolucao?inicio=&fim=` | Aulas que já aconteceram e estão sem evolução, com quanto está em dia por profissional (JSON) |
 | `GET` | `/api/relatorios/aulas-sem-evolucao/xlsx?inicio=&fim=` | Exportar as aulas sem evolução em Excel (XLSX) |
+| `GET` | `/api/relatorios/planos-sem-cobranca?dias=` | Planos ativos sem cobrança vigente ou com ela perto do fim (JSON) |
+| `GET` | `/api/relatorios/planos-sem-cobranca/xlsx?dias=` | Exportar os planos sem cobrança em Excel (XLSX) |
 | `GET` | `/api/relatorios/ocupacao?semana=&profissionalId=` | Ocupação da grade semanal: alunos, vagas e lista de espera por dia, horário e profissional (JSON) |
 
 ## NFSE emitidas
@@ -1347,55 +1350,43 @@ faltas, nome e id.
 
 ## Relatório de aulas sem evolução — contrato JSON
 
-`GET /api/relatorios/aulas-sem-evolucao?inicio=2026-10-01&fim=2026-11-30` lista as aulas realizadas no período (datas
-inclusivas, até 366 dias) que não têm evolução registrada: pela sessão vinculada à aula, quando houver (#246), ou,
-sem vínculo, por uma sessão avulsa do mesmo paciente na mesma data. Só `ADMIN`. Filtro
-opcional: `profissionalId`. Período ausente, invertido, acima do teto ou com mais de 5.000 linhas retorna `400`.
-Período sem aulas retorna zeros.
+`GET /api/relatorios/aulas-sem-evolucao?inicio=2026-12-01&fim=2026-12-31` lista as aulas do período (datas inclusivas,
+até 366 dias) que já aconteceram e não têm evolução (#234, #293). Só `ADMIN`. Filtros opcionais:
 
-```json
-{
-  "periodo": { "inicio": "2026-10-01", "fim": "2026-11-30" },
-  "filtros": { "profissionalId": null, "profissionalNome": null },
-  "resumo": {
-    "totalAulas": 2,
-    "porProfissional": [
-      { "profissionalId": 5, "profissionalNome": "Camila", "quantidade": 1 },
-      { "profissionalId": null, "profissionalNome": "Sem profissional", "quantidade": 1 }
-    ]
-  },
-  "aulas": [
-    {
-      "aulaId": 11,
-      "data": "2026-10-05",
-      "horario": "08:00:00",
-      "pacienteId": 7,
-      "pacienteNome": "Ana Souza",
-      "profissionalId": 5,
-      "profissionalNome": "Camila"
-    },
-    {
-      "aulaId": 12,
-      "data": "2026-10-06",
-      "horario": null,
-      "pacienteId": 8,
-      "pacienteNome": "Bruno Lima",
-      "profissionalId": null,
-      "profissionalNome": null
-    }
-  ],
-  "geradoEm": "2026-11-25T10:00:00"
-}
-```
+- `profissionalId`: restringe as linhas e o resumo às aulas desse profissional
+- `situacao` (`NAO_MARCADA` ou `REALIZADA_SEM_EVOLUCAO`): restringe **só as linhas**; o resumo não muda
 
-As linhas vêm por data, horário (aula sem horário por último) e nome do paciente. `porProfissional` vem por nome do
-profissional, com o grupo `Sem profissional` (`profissionalId` nulo) por último, e soma `totalAulas`. Com
-`profissionalId`, `filtros.profissionalNome` traz o nome dele e linhas e resumo ficam só com as aulas desse
-profissional. O critério está em [`regras-de-negocio.md`](regras-de-negocio.md#relatório-de-aulas-sem-evolução).
+Período ausente, invertido, acima do teto ou com mais de 5.000 pendências, ou `situacao` desconhecida, retorna `400`.
 
-A exportação `/xlsx` aceita os mesmos filtros, traz as mesmas linhas e volta como anexo
-(`Content-Disposition: attachment; filename="relatorio-aulas-sem-evolucao-{inicio}-{fim}.xlsx"`), com as abas
-`Resumo` (com a quantidade por profissional) e `Aulas` (com linha de total).
+| Campo | Significado |
+|---|---|
+| `resumo.totalAulas`, `porProfissional[].quantidade` | Pendentes: `naoMarcadas + realizadasSemEvolucao` |
+| `totalConsideradas` | `comEvolucao` + pendentes |
+| `percentualEmDia` | `comEvolucao ÷ totalConsideradas`, inteiro e arredondado para baixo; `null` sem aulas |
+| `aulas[].diasAtraso` | Dias corridos da aula até hoje (`0` se foi hoje) |
+
+Os totais se repetem no resumo e em cada profissional. As linhas vêm por data, horário (sem horário por último) e nome
+do paciente. `porProfissional` vem por nome, inclui quem está 100% em dia e traz o grupo `Sem profissional`
+(`profissionalId` nulo) por último. O critério está em
+[`regras-de-negocio.md`](regras-de-negocio.md#relatório-de-aulas-sem-evolução).
+
+A exportação `/xlsx` aceita os mesmos filtros e volta como anexo
+(`relatorio-aulas-sem-evolucao-{inicio}-{fim}.xlsx`), com as abas `Resumo` e `Aulas`.
+
+## Relatório de planos sem cobrança — contrato JSON
+
+`GET /api/relatorios/planos-sem-cobranca?dias=15` (#292) lista as renovações que faltam lançar. Para `ADMIN`,
+`RECEPCAO` e `FINANCEIRO`. `dias` é a antecedência, de 0 a 60 (padrão 15); fora disso, `400`.
+
+| Campo | Significado |
+|---|---|
+| `planos[].situacao` | `SEM_COBRANCA`, `ENCERRADO` ou `A_ENCERRAR` |
+| `planos[].periodoFim`, `diasRestantes`, `aulasRealizadas`, `aulasPacote` | Da última cobrança de pacote do paciente; `null` em `SEM_COBRANCA`. `diasRestantes` é negativo em `ENCERRADO` |
+| `planos[].periodoInicioSugerido` | Para preencher o `POST /pagamentos` |
+| `totais.valorNaoLancado` | Soma do valor dos planos `SEM_COBRANCA` e `ENCERRADO` |
+
+As regras e a ordem estão em [`regras-de-negocio.md`](regras-de-negocio.md#relatório-de-planos-sem-cobrança). A
+exportação `/xlsx` aceita o mesmo parâmetro e traz as mesmas linhas (`relatorio-planos-sem-cobranca-{data}.xlsx`).
 
 ## Relatório de ocupação da grade — contrato JSON
 

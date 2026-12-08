@@ -1574,6 +1574,8 @@ class SecurityIntegrationTest extends PostgresTestcontainerSupport {
                 "GET    | /api/relatorios/frequencia/xlsx                | RECEPCAO",
                 "GET    | /api/relatorios/aulas-sem-evolucao             | ",
                 "GET    | /api/relatorios/aulas-sem-evolucao/xlsx        | ",
+                "GET    | /api/relatorios/planos-sem-cobranca            | RECEPCAO FINANCEIRO",
+                "GET    | /api/relatorios/planos-sem-cobranca/xlsx       | RECEPCAO FINANCEIRO",
                 "GET    | /api/relatorios/ocupacao                       | RECEPCAO",
                 "GET    | /pacientes/999999/prontuario/pdf               | PROFISSIONAL",
                 "GET    | /evolucoes-sessao/999999/pdf                   | PROFISSIONAL",

@@ -195,6 +195,10 @@ public class SecurityConfig {
                         // O profissional não vê nem as próprias: User e Profissional ainda não têm vínculo.
                         .requestMatchers("/api/relatorios/aulas-sem-evolucao", "/api/relatorios/aulas-sem-evolucao/**")
                         .hasRole("ADMIN")
+                        // Planos sem cobrança vigente (#292): o que falta lançar, da mesma área que lança as cobranças.
+                        .requestMatchers(
+                                "/api/relatorios/planos-sem-cobranca", "/api/relatorios/planos-sem-cobranca/**")
+                        .hasAnyRole(COBRANCA)
                         // Ocupação da grade (#235): alunos e vagas por horário, para a recepção vender horários e
                         // usar a lista de espera; não traz dado financeiro nem clínico.
                         .requestMatchers("/api/relatorios/ocupacao", "/api/relatorios/ocupacao/**")

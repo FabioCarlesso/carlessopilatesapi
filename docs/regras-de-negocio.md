@@ -811,12 +811,18 @@ para a recepção agir quando um aluno começa a faltar. É do `ADMIN` e da `REC
 
 ## Relatório de aulas sem evolução
 
-`GET /api/relatorios/aulas-sem-evolucao` (#234) aponta as aulas realizadas que ficaram sem evolução no prontuário. A
+`GET /api/relatorios/aulas-sem-evolucao` (#234) aponta as aulas que já aconteceram e estão sem evolução no prontuário. A
 agenda e o repasse ficam na **aula** (`Aula`), e o prontuário na **sessão** (`SessaoPilates`) com a sua evolução
 (`EvolucaoSessao`); desde a #246 a sessão pode estar vinculada à aula
 (ver [Aula × Sessão × Atendimento](#aula--sessão--atendimento)). É só do `ADMIN`: o profissional ainda não pode ver as
 próprias aulas porque `User` e `Profissional` não têm vínculo.
 
+- **Situações (#293):** `REALIZADA_SEM_EVOLUCAO` é a aula marcada como realizada; `NAO_MARCADA` é a não realizada, de
+  paciente ativo, cujo horário já terminou (`horario` + `app.agenda.duracao-aula-minutos`, no fuso do estúdio; sem
+  horário, a partir do dia seguinte). Registrar o atendimento já marca a aula como realizada (#246), então olhar só as
+  realizadas escondia a aula que ninguém registrou. O relatório só aponta: nada é marcado sozinho.
+- **Em dia:** aulas com evolução ÷ (com evolução + pendentes), arredondado para baixo, para 100% só aparecer sem
+  pendência. Feriado, reservada e `NAO_VEM` ficam fora das linhas e dos totais.
 - **Correspondência aula ↔ sessão:** a aula com sessão vinculada (#246) usa o vínculo: conta como "com evolução" só se
   a sessão **dela** tem `EvolucaoSessao` — outra sessão do paciente no mesmo dia, evoluída, não a tira do relatório.
   A aula sem vínculo (anterior à #246, ou que a V50 não vinculou) cai para o casamento antigo: conta como "com
@@ -827,13 +833,28 @@ próprias aulas porque `User` e `Profissional` não têm vínculo.
 - **Aula reservada** (#263) também não entra: o paciente estava ausente, não houve atendimento.
 - **Só a evolução estruturada conta:** o campo legado `sessoes_pilates.evolucao` (texto livre, fora do contrato REST)
   é ignorado. Sessão sem `EvolucaoSessao` não basta.
-- **Entram também** aulas de paciente inativo (o controle do prontuário vale para o período em que ele frequentou) e
+- **Entram também** aulas realizadas de paciente inativo (o controle do prontuário vale para o período em que ele frequentou) e
   aulas sem profissional, que formam no resumo o grupo `Sem profissional`.
 - **Período:** `inicio` e `fim` obrigatórios, inclusivos, até 366 dias. Acima de 5.000 linhas a consulta é recusada
   com `400`.
-- **Filtro:** `profissionalId` restringe linhas e resumo às aulas desse profissional.
+- **Filtros:** `profissionalId` restringe linhas e resumo às aulas desse profissional; `situacao`, só as linhas.
 - Aulas de out–nov/2026 foram marcadas como realizadas em lote na virada do seufisio e as que não tinham evolução
   correspondente aparecem aqui (as 28 da Camila, por exemplo).
+
+## Relatório de planos sem cobrança
+
+`GET /api/relatorios/planos-sem-cobranca` (#292) aponta o que falta lançar. Com a geração automática
+[desligada](#scheduler-processos-automáticos) (#271), a renovação esquecida tira o paciente da agenda e da cobrança sem
+aviso. É da área de cobrança (`ADMIN`, `RECEPCAO` e `FINANCEIRO`).
+
+- **Base:** planos ativos de pacientes ativos, um por linha. O plano que só começa depois da antecedência não entra.
+- **Cobertura:** o maior `periodoFim` entre as cobranças de pacote do **paciente**, em qualquer plano e status. Assim,
+  quem trocou de plano no meio do período não aparece (#266), e a cobrança em aberto conta como lançada: ela é da
+  inadimplência. O complemento (#263) não cobre.
+- **Situações**, com hoje no fuso do estúdio: `SEM_COBRANCA` (nenhuma cobrança de pacote), `ENCERRADO` (cobertura
+  terminou antes de hoje) e `A_ENCERRAR` (termina entre hoje e hoje + `dias`, inclusive).
+- **Início sugerido:** o maior entre o dia seguinte à cobertura e o `dataInicio` do plano.
+- **Ordem:** pela situação, na sequência acima; depois o fim mais antigo, o nome e o id.
 
 ## Relatório de ocupação da grade
 
