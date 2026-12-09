@@ -37,6 +37,9 @@ public class NotaFiscalEmitida extends EntidadeAuditavel {
     @Column(columnDefinition = "TEXT")
     private String observacoes;
 
+    @Column(name = "link_arquivo", length = 2048)
+    private String linkArquivo;
+
     public NotaFiscalEmitida() {}
 
     public Long getId() {
@@ -89,5 +92,13 @@ public class NotaFiscalEmitida extends EntidadeAuditavel {
 
     public void setObservacoes(String observacoes) {
         this.observacoes = observacoes;
+    }
+
+    public String getLinkArquivo() {
+        return linkArquivo;
+    }
+
+    public void setLinkArquivo(String linkArquivo) {
+        this.linkArquivo = linkArquivo;
     }
 }

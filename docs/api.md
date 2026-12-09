@@ -1437,6 +1437,7 @@ Para que o relatório use dados reais em `notaAnteriorEmitida`, a última NFSE e
 - `pacienteId` e `dataEmissao` são obrigatórios; o paciente precisa existir (404 caso contrário) e pode estar inativo: quem pagou e foi inativado depois continua devendo a nota (#239). `dataEmissao` não pode ser futura (422 caso contrário).
 - `competencia` é obrigatória no formato `MM/AAAA` (400 quando fora do formato).
 - `numeroNota` é opcional e limitado a 60 caracteres (400 quando excedido); `valor` e `observacoes` são opcionais; quando informado, `valor` deve ser maior que zero (422 caso contrário).
+- `linkArquivo` é opcional: o endereço do arquivo da nota no serviço de armazenamento da clínica (Drive, Dropbox etc.), devolvido na resposta e na listagem por paciente (#295). Aceita só `http://` ou `https://`, sem espaços e com até 2048 caracteres (400 com o campo `linkArquivo` em `campos` caso contrário). Texto em branco é gravado como nulo. Como o registro substitui todos os campos, omitir `linkArquivo` numa atualização apaga o link, como ocorre com `observacoes`.
 - O registro é idempotente por `(paciente, competência)` inclusive sob concorrência: requisições simultâneas para o mesmo par resolvem para uma única nota (a colisão da constraint única é repetida automaticamente como atualização).
 
 `GET /api/nfse-emitidas/paciente/{pacienteId}` retorna uma página das notas registradas do paciente, da competência mais

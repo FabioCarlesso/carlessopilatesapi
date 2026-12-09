@@ -55,6 +55,22 @@ class NotaFiscalEmitidaRepositoryTest extends PostgresTestcontainerSupport {
     }
 
     @Test
+    void linkArquivo_persisteLinkDeAte2048Caracteres() {
+        // Confere a coluna da V65 no PostgreSQL real: um link no limite cabe inteiro.
+        String link = "https://exemplo.com/" + "a".repeat(2048 - "https://exemplo.com/".length());
+        Paciente paciente = entityManager.persist(paciente("Ana", "ana@email.com", "11122233344"));
+        NotaFiscalEmitida nota = nota(paciente, LocalDate.of(2026, 4, 1));
+        nota.setLinkArquivo(link);
+        Long id = entityManager.persistAndFlush(nota).getId();
+        entityManager.clear();
+
+        assertThat(repository.findById(id))
+                .get()
+                .extracting(NotaFiscalEmitida::getLinkArquivo)
+                .isEqualTo(link);
+    }
+
+    @Test
     void findByPacienteId_devolvePaginaNaOrdemPedidaEContaTodas() {
         Paciente paciente = entityManager.persist(paciente("Ana", "ana@email.com", "11122233344"));
         Paciente outro = entityManager.persist(paciente("Bia", "bia@email.com", "55566677788"));

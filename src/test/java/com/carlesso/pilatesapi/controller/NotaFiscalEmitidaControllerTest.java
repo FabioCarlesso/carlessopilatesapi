@@ -2,6 +2,7 @@ package com.carlesso.pilatesapi.controller;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -15,9 +16,12 @@ import com.carlesso.pilatesapi.service.NotaFiscalEmitidaService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -64,7 +68,82 @@ class NotaFiscalEmitidaControllerTest {
                 .andExpect(jsonPath("$.id").value(5))
                 .andExpect(jsonPath("$.pacienteId").value(1))
                 .andExpect(jsonPath("$.competencia").value("04/2026"))
-                .andExpect(jsonPath("$.numeroNota").value("NF-123"));
+                .andExpect(jsonPath("$.numeroNota").value("NF-123"))
+                .andExpect(jsonPath("$.linkArquivo").value("https://drive.example.com/nota.pdf"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "https://drive.example.com/file/d/abc/view?usp=sharing",
+                "http://exemplo.com/nota.pdf",
+                "HTTPS://EXEMPLO.COM/NOTA.PDF",
+                "  https://exemplo.com/nota.pdf  ",
+                "",
+                "   "
+            })
+    void registrar_linkAceito_deveRetornar200(String link) throws Exception {
+        when(service.registrar(any())).thenReturn(item());
+
+        mockMvc.perform(post("/api/nfse-emitidas")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(corpoComLink(link))))
+                .andExpect(status().isOk());
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "javascript:alert(1)",
+                "ftp://exemplo.com/nota.pdf",
+                "drive.google.com/nota.pdf",
+                "texto solto",
+                "https://",
+                "https://exemplo.com/nota com espaco.pdf",
+                "data:text/html,<script>alert(1)</script>"
+            })
+    void registrar_linkComEsquemaRecusado_deveRetornar400(String link) throws Exception {
+        mockMvc.perform(post("/api/nfse-emitidas")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(corpoComLink(link))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.campos[0].campo").value("linkArquivo"))
+                .andExpect(jsonPath("$.campos[0].mensagem")
+                        .value("linkArquivo deve ser um endereço começando com http:// ou https://"));
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void registrar_linkNoLimiteDe2048_deveRetornar200() throws Exception {
+        when(service.registrar(any())).thenReturn(item());
+        String link = "https://exemplo.com/" + "a".repeat(2048 - "https://exemplo.com/".length());
+
+        mockMvc.perform(post("/api/nfse-emitidas")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(corpoComLink(link))))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void registrar_linkAcimaDe2048_deveRetornar400() throws Exception {
+        String link = "https://exemplo.com/" + "a".repeat(2049 - "https://exemplo.com/".length());
+
+        mockMvc.perform(post("/api/nfse-emitidas")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(corpoComLink(link))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.campos[0].campo").value("linkArquivo"))
+                .andExpect(jsonPath("$.campos[0].mensagem").value("linkArquivo deve ter no máximo 2048 caracteres"));
+        verifyNoInteractions(service);
+    }
+
+    private Map<String, Object> corpoComLink(String link) {
+        Map<String, Object> corpo = new HashMap<>();
+        corpo.put("pacienteId", 1);
+        corpo.put("competencia", "04/2026");
+        corpo.put("dataEmissao", "2026-04-15");
+        corpo.put("linkArquivo", link);
+        return corpo;
     }
 
     @Test
@@ -112,6 +191,7 @@ class NotaFiscalEmitidaControllerTest {
                 LocalDate.of(2026, 4, 15),
                 new BigDecimal("250.00"),
                 "ok",
+                "https://drive.example.com/nota.pdf",
                 LocalDateTime.of(2026, 4, 15, 10, 0),
                 null);
     }

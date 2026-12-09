@@ -16,4 +16,15 @@ public record NotaFiscalEmitidaRequestDTO(
         @Size(max = 60, message = "numeroNota deve ter no máximo 60 caracteres") String numeroNota,
         @NotNull LocalDate dataEmissao,
         BigDecimal valor,
-        String observacoes) {}
+        String observacoes,
+        @Size(max = 2048, message = "linkArquivo deve ter no máximo 2048 caracteres") @Pattern(
+                        regexp = LINK_ARQUIVO_REGEX,
+                        message = "linkArquivo deve ser um endereço começando com http:// ou https://")
+                String linkArquivo) {
+
+    /**
+     * Aceita texto em branco (gravado como nulo) ou um endereço {@code http://}/{@code https://} sem espaços. Recusar
+     * outros esquemas impede que um {@code javascript:} chegue ao {@code href} da tela.
+     */
+    public static final String LINK_ARQUIVO_REGEX = "(?i)\\s*(https?://\\S+)?\\s*";
+}
