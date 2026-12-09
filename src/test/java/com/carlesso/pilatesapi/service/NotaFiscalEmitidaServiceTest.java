@@ -58,7 +58,7 @@ class NotaFiscalEmitidaServiceTest {
         });
 
         var dto = new NotaFiscalEmitidaRequestDTO(
-                1L, "04/2026", "NF-123", LocalDate.of(2026, 4, 15), new BigDecimal("250.00"), "ok");
+                1L, "04/2026", "NF-123", LocalDate.of(2026, 4, 15), new BigDecimal("250.00"), "ok", null);
 
         var response = service.registrar(dto);
 
@@ -94,7 +94,7 @@ class NotaFiscalEmitidaServiceTest {
         when(repository.save(any(NotaFiscalEmitida.class))).thenAnswer(inv -> inv.getArgument(0));
 
         var dto = new NotaFiscalEmitidaRequestDTO(
-                1L, "04/2026", "NF-NOVA", LocalDate.of(2026, 4, 20), new BigDecimal("300.00"), null);
+                1L, "04/2026", "NF-NOVA", LocalDate.of(2026, 4, 20), new BigDecimal("300.00"), null, null);
 
         var response = service.registrar(dto);
 
@@ -114,7 +114,7 @@ class NotaFiscalEmitidaServiceTest {
                 .thenReturn(Optional.empty());
         when(repository.save(any(NotaFiscalEmitida.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        var dto = new NotaFiscalEmitidaRequestDTO(1L, "04/2026", "NF-1", LocalDate.of(2026, 4, 15), null, null);
+        var dto = new NotaFiscalEmitidaRequestDTO(1L, "04/2026", "NF-1", LocalDate.of(2026, 4, 15), null, null, null);
 
         assertThat(service.registrar(dto).numeroNota()).isEqualTo("NF-1");
     }
@@ -123,7 +123,7 @@ class NotaFiscalEmitidaServiceTest {
     void registrar_pacienteInexistente_deveLancar404() {
         when(pacienteRepository.findById(1L)).thenReturn(Optional.empty());
 
-        var dto = new NotaFiscalEmitidaRequestDTO(1L, "04/2026", "NF-1", LocalDate.of(2026, 4, 15), null, null);
+        var dto = new NotaFiscalEmitidaRequestDTO(1L, "04/2026", "NF-1", LocalDate.of(2026, 4, 15), null, null, null);
 
         assertThatThrownBy(() -> service.registrar(dto))
                 .isInstanceOf(ResourceNotFoundException.class)
@@ -135,7 +135,7 @@ class NotaFiscalEmitidaServiceTest {
         when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente()));
 
         var dto = new NotaFiscalEmitidaRequestDTO(
-                1L, "04/2026", "NF-1", LocalDate.of(2026, 4, 15), new BigDecimal("-1.00"), null);
+                1L, "04/2026", "NF-1", LocalDate.of(2026, 4, 15), new BigDecimal("-1.00"), null, null);
 
         assertThatThrownBy(() -> service.registrar(dto))
                 .isInstanceOf(BusinessException.class)
@@ -147,7 +147,7 @@ class NotaFiscalEmitidaServiceTest {
         when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente()));
 
         var dto = new NotaFiscalEmitidaRequestDTO(
-                1L, "04/2026", "NF-1", LocalDate.now().plusDays(1), new BigDecimal("250.00"), null);
+                1L, "04/2026", "NF-1", LocalDate.now().plusDays(1), new BigDecimal("250.00"), null, null);
 
         assertThatThrownBy(() -> service.registrar(dto))
                 .isInstanceOf(BusinessException.class)
@@ -158,7 +158,7 @@ class NotaFiscalEmitidaServiceTest {
     void registrar_competenciaInvalida_deveLancarErro() {
         when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente()));
 
-        var dto = new NotaFiscalEmitidaRequestDTO(1L, "13/2026", "NF-1", LocalDate.of(2026, 4, 15), null, null);
+        var dto = new NotaFiscalEmitidaRequestDTO(1L, "13/2026", "NF-1", LocalDate.of(2026, 4, 15), null, null, null);
 
         assertThatThrownBy(() -> service.registrar(dto))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -171,6 +171,71 @@ class NotaFiscalEmitidaServiceTest {
 
         assertThatThrownBy(() -> service.listarPorPaciente(1L, PageRequest.of(0, 10)))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void registrar_comLink_deveGravarOLinkSemEspacosNasPontas() {
+        NotaFiscalEmitida salva = registrarComLink(null, "  https://drive.example.com/nota.pdf  ");
+
+        assertThat(salva.getLinkArquivo()).isEqualTo("https://drive.example.com/nota.pdf");
+    }
+
+    @Test
+    void registrar_linkEmBranco_deveGravarNulo() {
+        assertThat(registrarComLink(null, "   ").getLinkArquivo()).isNull();
+    }
+
+    @Test
+    void registrar_atualizacao_deveTrocarOLink() {
+        NotaFiscalEmitida salva = registrarComLink("https://antigo.example.com/a.pdf", "http://novo.example.com/b.pdf");
+
+        assertThat(salva.getLinkArquivo()).isEqualTo("http://novo.example.com/b.pdf");
+    }
+
+    @Test
+    void registrar_atualizacaoSemLink_deveRemoverOLink() {
+        // O upsert substitui todos os campos: omitir o link o apaga, como já ocorre com observacoes.
+        NotaFiscalEmitida salva = registrarComLink("https://antigo.example.com/a.pdf", null);
+
+        assertThat(salva.getLinkArquivo()).isNull();
+    }
+
+    @Test
+    void registrar_deveDevolverOLinkNaResposta() {
+        Paciente paciente = paciente();
+        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
+        when(repository.findByPacienteIdAndCompetencia(1L, LocalDate.of(2026, 4, 1)))
+                .thenReturn(Optional.empty());
+        when(repository.save(any(NotaFiscalEmitida.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var dto = new NotaFiscalEmitidaRequestDTO(
+                1L, "04/2026", "NF-1", LocalDate.of(2026, 4, 15), null, null, "https://x.example.com/n.pdf");
+
+        assertThat(service.registrar(dto).linkArquivo()).isEqualTo("https://x.example.com/n.pdf");
+    }
+
+    private NotaFiscalEmitida registrarComLink(String linkExistente, String linkNovo) {
+        Paciente paciente = paciente();
+        NotaFiscalEmitida existente = null;
+        if (linkExistente != null) {
+            existente = new NotaFiscalEmitida();
+            ReflectionTestUtils.setField(existente, "id", 9L);
+            existente.setPaciente(paciente);
+            existente.setCompetencia(LocalDate.of(2026, 4, 1));
+            existente.setDataEmissao(LocalDate.of(2026, 4, 5));
+            existente.setLinkArquivo(linkExistente);
+        }
+        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
+        when(repository.findByPacienteIdAndCompetencia(1L, LocalDate.of(2026, 4, 1)))
+                .thenReturn(Optional.ofNullable(existente));
+        when(repository.save(any(NotaFiscalEmitida.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.registrar(new NotaFiscalEmitidaRequestDTO(
+                1L, "04/2026", "NF-1", LocalDate.of(2026, 4, 15), null, null, linkNovo));
+
+        ArgumentCaptor<NotaFiscalEmitida> captor = ArgumentCaptor.forClass(NotaFiscalEmitida.class);
+        org.mockito.Mockito.verify(repository).save(captor.capture());
+        return captor.getValue();
     }
 
     private Paciente paciente() {

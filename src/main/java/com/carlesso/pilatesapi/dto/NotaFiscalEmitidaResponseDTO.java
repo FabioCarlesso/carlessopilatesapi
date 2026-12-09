@@ -16,6 +16,7 @@ public record NotaFiscalEmitidaResponseDTO(
         LocalDate dataEmissao,
         BigDecimal valor,
         String observacoes,
+        String linkArquivo,
         LocalDateTime dataCriacao,
         LocalDateTime dataAtualizacao) {
     public static NotaFiscalEmitidaResponseDTO from(NotaFiscalEmitida n) {
@@ -28,6 +29,7 @@ public record NotaFiscalEmitidaResponseDTO(
                 n.getDataEmissao(),
                 n.getValor(),
                 n.getObservacoes(),
+                n.getLinkArquivo(),
                 n.getDataCriacao(),
                 n.getDataAtualizacao());
     }

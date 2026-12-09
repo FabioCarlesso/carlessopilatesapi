@@ -98,6 +98,8 @@ public class NotaFiscalEmitidaService {
         nota.setDataEmissao(dto.dataEmissao());
         nota.setValor(dto.valor());
         nota.setObservacoes(dto.observacoes());
+        // O link não vai para o log: pode dar acesso a um documento com CPF.
+        nota.setLinkArquivo(normalizarLink(dto.linkArquivo()));
 
         NotaFiscalEmitida salva = repository.save(nota);
         log.info(
@@ -121,6 +123,10 @@ public class NotaFiscalEmitidaService {
                         PaginacaoGuard.comNulosNoFimEDesempatePorId(
                                 pageable, CAMPOS_ORDENAVEIS_POR_PACIENTE, Sort.Direction.DESC))
                 .map(NotaFiscalEmitidaResponseDTO::from);
+    }
+
+    private static String normalizarLink(String link) {
+        return link == null || link.isBlank() ? null : link.strip();
     }
 
     private void validar(NotaFiscalEmitidaRequestDTO dto) {
