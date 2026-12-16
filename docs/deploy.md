@@ -26,6 +26,14 @@ A configuração do serviço fica só no painel da Railway, não no repositório
    `spring-boot-starter-flyway`: sem ele a aplicação sobe normalmente e o schema para de evoluir, e a ausência
    dessas linhas é a única pista.
 
+### Dependências do build
+
+O build da imagem baixa as dependências do espelho do Maven Central mantido pelo Google, configurado em
+`docker/maven-settings.xml`: em 2026-12-15 o repositório oficial passou a responder 429 (*Too Many Requests*) aos
+builds da Railway. O custo é um build sem cache mais lento (cerca de 4min20 contra 2min35, medidos localmente). Para
+voltar ao repositório oficial, remova o arquivo e o `-s maven-settings.xml` do `Dockerfile`. O Maven local e os
+testes da CI não usam esse arquivo.
+
 ### Rollback
 
 Na aba *Deployments*, abra o deploy anterior e use **Rollback**: a Railway volta a imagem já buildada daquele
