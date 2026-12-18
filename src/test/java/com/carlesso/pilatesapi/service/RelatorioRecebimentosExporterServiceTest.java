@@ -6,8 +6,6 @@ import com.carlesso.pilatesapi.dto.PeriodoDTO;
 import com.carlesso.pilatesapi.dto.RelatorioRecebimentosDTO;
 import com.carlesso.pilatesapi.dto.RelatorioRecebimentosDTO.FormaRecebimento;
 import com.carlesso.pilatesapi.entity.enums.FrequenciaSemanal;
-import com.lowagie.text.pdf.PdfReader;
-import com.lowagie.text.pdf.parser.PdfTextExtractor;
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -18,6 +16,8 @@ import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
+import org.openpdf.text.pdf.PdfReader;
+import org.openpdf.text.pdf.parser.PdfTextExtractor;
 
 class RelatorioRecebimentosExporterServiceTest {
 

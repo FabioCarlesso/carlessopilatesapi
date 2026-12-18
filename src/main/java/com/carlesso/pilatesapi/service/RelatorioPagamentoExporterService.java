@@ -3,17 +3,6 @@ package com.carlesso.pilatesapi.service;
 import com.carlesso.pilatesapi.dto.PagamentoResumoDTO;
 import com.carlesso.pilatesapi.dto.ProfissionalPagamentoAulaDTO;
 import com.carlesso.pilatesapi.dto.ProfissionalPagamentoRelatorioDTO;
-import com.lowagie.text.Document;
-import com.lowagie.text.DocumentException;
-import com.lowagie.text.Element;
-import com.lowagie.text.Font;
-import com.lowagie.text.FontFactory;
-import com.lowagie.text.PageSize;
-import com.lowagie.text.Paragraph;
-import com.lowagie.text.Phrase;
-import com.lowagie.text.pdf.PdfPCell;
-import com.lowagie.text.pdf.PdfPTable;
-import com.lowagie.text.pdf.PdfWriter;
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -27,6 +16,17 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.openpdf.text.Document;
+import org.openpdf.text.DocumentException;
+import org.openpdf.text.Element;
+import org.openpdf.text.Font;
+import org.openpdf.text.FontFactory;
+import org.openpdf.text.PageSize;
+import org.openpdf.text.Paragraph;
+import org.openpdf.text.Phrase;
+import org.openpdf.text.pdf.PdfPCell;
+import org.openpdf.text.pdf.PdfPTable;
+import org.openpdf.text.pdf.PdfWriter;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -141,8 +141,8 @@ public class RelatorioPagamentoExporterService {
     private Paragraph linha(String rotulo, String valor, Font font) {
         Phrase phrase = new Phrase();
         Font negrito = FontFactory.getFont(FontFactory.HELVETICA_BOLD, font.getSize(), font.getColor());
-        phrase.add(new com.lowagie.text.Chunk(rotulo, negrito));
-        phrase.add(new com.lowagie.text.Chunk(valor == null ? "-" : valor, font));
+        phrase.add(new org.openpdf.text.Chunk(rotulo, negrito));
+        phrase.add(new org.openpdf.text.Chunk(valor == null ? "-" : valor, font));
         return new Paragraph(phrase);
     }
 
