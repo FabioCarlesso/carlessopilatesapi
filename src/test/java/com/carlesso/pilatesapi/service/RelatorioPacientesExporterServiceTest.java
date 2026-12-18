@@ -7,8 +7,6 @@ import com.carlesso.pilatesapi.dto.RelatorioPacientesDTO;
 import com.carlesso.pilatesapi.dto.SituacaoPacienteRelatorio;
 import com.carlesso.pilatesapi.entity.enums.FrequenciaSemanal;
 import com.carlesso.pilatesapi.entity.enums.TipoPagamento;
-import com.lowagie.text.pdf.PdfReader;
-import com.lowagie.text.pdf.parser.PdfTextExtractor;
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
@@ -21,6 +19,8 @@ import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
+import org.openpdf.text.pdf.PdfReader;
+import org.openpdf.text.pdf.parser.PdfTextExtractor;
 
 class RelatorioPacientesExporterServiceTest {
 

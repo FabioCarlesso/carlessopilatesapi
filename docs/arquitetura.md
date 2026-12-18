@@ -23,7 +23,7 @@ Aplicação Spring Boot em camadas, com pacote raiz `com.carlesso.pilatesapi`.
 | Spring Scheduler | (via spring-boot-starter) |
 | Maven | 3.9 |
 | Docker / Docker Compose | - |
-| OpenPDF | 1.3.34 |
+| OpenPDF | 3.0.8 (pacote `org.openpdf`) |
 | Apache POI | 5.5.1 |
 | JUnit 5 + Mockito | (via spring-boot-starter-test) |
 | H2 (testes) | (in-memory) |

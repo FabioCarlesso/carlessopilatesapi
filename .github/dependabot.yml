@@ -21,6 +21,12 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    # O OpenPDF 4.x é compilado para Java 25 (class file 69) e não carrega na
+    # JDK 21 do projeto (#287). Até uma troca de linha da JDK, decidida à mão,
+    # o Dependabot fica na linha 3.x.
+    ignore:
+      - dependency-name: "com.github.librepdf:openpdf"
+        versions: [">= 4.0.0"]
     commit-message:
       prefix: "chore(deps)"
 
