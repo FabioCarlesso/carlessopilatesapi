@@ -1,9 +1,11 @@
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /app
+# Espelho do Maven Central: o repositório oficial responde 429 aos builds da Railway.
+COPY docker/maven-settings.xml ./
 COPY pom.xml .
-RUN mvn dependency:go-offline -q
+RUN mvn -s maven-settings.xml dependency:go-offline -q
 COPY src ./src
-RUN mvn clean package -DskipTests -q
+RUN mvn -s maven-settings.xml clean package -DskipTests -q
 
 # Extrai o layered jar do Spring Boot em camadas separadas (dependências,
 # loader, snapshots e código da aplicação) para melhor cache de build.
