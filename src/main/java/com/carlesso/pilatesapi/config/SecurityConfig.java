@@ -175,6 +175,13 @@ public class SecurityConfig {
                         .hasAnyRole(COBRANCA)
                         .requestMatchers("/api/nfse-emitidas/**", "/api/relatorios/nfse", "/api/relatorios/nfse/**")
                         .hasAnyRole(FISCAL)
+                        // Configuração fiscal do estúdio (#302): a área fiscal consulta, só o ADMIN altera.
+                        .requestMatchers(HttpMethod.GET, "/api/configuracao-fiscal")
+                        .hasAnyRole(FISCAL)
+                        .requestMatchers(HttpMethod.HEAD, "/api/configuracao-fiscal")
+                        .hasAnyRole(FISCAL)
+                        .requestMatchers("/api/configuracao-fiscal")
+                        .hasRole("ADMIN")
                         // Relatório financeiro consolidado (#108): receita e repasses de todos os profissionais,
                         // mesma área do relatório de repasse individual.
                         .requestMatchers("/api/relatorios/financeiro", "/api/relatorios/financeiro/**")
