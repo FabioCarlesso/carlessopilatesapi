@@ -42,6 +42,24 @@ deploy, sem novo build. **A imagem volta, o banco não:** o Flyway não desfaz m
 rollback; remoção ou renomeação de coluna impede, e nesse caso a correção vai para frente, numa versão nova — ver
 [`banco-de-dados.md`](banco-de-dados.md).
 
+### Certificado digital
+
+O repositório é público, e quem tem o arquivo do certificado e a senha assina documentos em nome da empresa.
+
+- Guarde o arquivo **fora da pasta do projeto**. Não o envie por e-mail, chat, issue ou PR, nem convertido em texto
+  (base64).
+- `.gitignore` e `.dockerignore` bloqueiam `.pfx`, `.p12`, `.jks`, `.keystore`, `.pem` e `.key`, e a CI falha se um deles
+  for versionado. É a última barreira, não a proteção principal: ela só reconhece a extensão, e a CI roda depois do push,
+  quando o arquivo já ficou público.
+
+**Se o certificado vazar** (commit enviado, mesmo que por minutos, arquivo compartilhado ou computador perdido):
+
+1. Peça a **revogação** na certificadora que o emitiu. Apagar o commit ou reescrever o histórico não resolve: clones,
+   forks e caches continuam com o arquivo.
+2. Emita um certificado novo, com outra senha, e substitua o antigo onde ele estiver em uso.
+3. Confira no portal da NFS-e se há notas ou eventos que o estúdio não reconhece.
+4. Só então remova o arquivo do repositório.
+
 ## Opção 1 — Docker Compose (recomendado)
 
 Sobe o banco PostgreSQL e a aplicação juntos, sem instalar nada localmente além do Docker.

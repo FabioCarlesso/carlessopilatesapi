@@ -13,6 +13,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Repositório público: barra certificado ou chave privada versionados, inclusive com `git add -f`.
+  certificados:
+    name: Certificados versionados
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Procura certificados e chaves privadas
+        run: ./scripts/verificar_certificados.sh
+
   # Etapa 1 — compila a aplicação e roda toda a suíte de testes (H2 em memória).
   build-test:
     name: Build & Test

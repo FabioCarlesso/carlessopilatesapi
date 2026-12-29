@@ -4,10 +4,11 @@ Pipeline de integração contínua, estratégia de testes e ferramental do proje
 
 ## Integração Contínua (CI)
 
-O projeto roda um pipeline no **GitHub Actions** (`.github/workflows/ci.yml`) a cada `push` e `pull_request` para `master` (e sob demanda via `workflow_dispatch`). São três jobs:
+O projeto roda um pipeline no **GitHub Actions** (`.github/workflows/ci.yml`) a cada `push` e `pull_request` para `master` (e sob demanda via `workflow_dispatch`). São quatro jobs:
 
 | Job | O que faz |
 |---|---|
+| `certificados` | Falha se houver certificado ou chave privada versionados (`.pfx`, `.p12`, `.jks`, `.keystore`, `.pem`, `.key`), mesmo os forçados com `git add -f`. Roda `scripts/verificar_certificados.sh`, que também pode ser usado localmente. O que fazer se falhar: [`deploy.md`](deploy.md#certificado-digital). |
 | `build-test` | Compila com JDK 21 (Temurin) e roda toda a suíte de testes com `mvn -B verify`. O mesmo `verify` também checa formatação (**Spotless**) e roda a análise estática (**SpotBugs**). Testes unitários e de controller usam H2 em memória; testes de repositório e integração sobem um PostgreSQL 16 via Testcontainers (o runner já tem Docker). Publica os relatórios de teste e o relatório de cobertura JaCoCo como artefatos (`surefire-reports` e `jacoco-report`). |
 | `flyway-postgres` | Sobe um PostgreSQL 16 e aplica todas as migrations com `mvn flyway:migrate` + `flyway:validate`. Complementa a validação das migrations (os testes de integração via Testcontainers já as exercitam). |
 | `docker-build` | Builda a imagem a partir do `Dockerfile` multi-stage (sem push para registry). |

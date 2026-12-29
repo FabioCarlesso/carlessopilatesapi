@@ -45,3 +45,11 @@ scripts/arquivos/
 
 ### CodeGraph — índice local, regenerável por `npx @colbymchenry/codegraph init` ###
 /.codegraph
+
+### Certificados e chaves privadas — nunca versionar; em maiúsculas ou minúsculas (a CI confere: scripts/verificar_certificados.sh) ###
+*.[pP][fF][xX]
+*.[pP]12
+*.[jJ][kK][sS]
+*.[kK][eE][yY][sS][tT][oO][rR][eE]
+*.[pP][eE][mM]
+*.[kK][eE][yY]
