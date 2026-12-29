@@ -4,3 +4,10 @@ target/
 *.md
 .idea/
 *.iml
+# Certificados e chaves privadas: fora do contexto do build, em qualquer pasta
+**/*.[pP][fF][xX]
+**/*.[pP]12
+**/*.[jJ][kK][sS]
+**/*.[kK][eE][yY][sS][tT][oO][rR][eE]
+**/*.[pP][eE][mM]
+**/*.[kK][eE][yY]
