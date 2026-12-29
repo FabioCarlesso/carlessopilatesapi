@@ -26,6 +26,7 @@ sessão, reavaliações, usuários, preferências do usuário e faixas de dispon
   até o frontend passar a enviá-la; ver [`regras-de-negocio.md`](regras-de-negocio.md#locking-otimista).
 - `GET /users/me/preferencias` de quem nunca salvou devolve os padrões com `version: null`; o primeiro save
   também vai sem versão.
+- `PUT /api/configuracao-fiscal` não tem modo legado: com a configuração já cadastrada, omitir `version` também é `409`.
 
 ## Autoria (`criadoPor` / `alteradoPor`)
 
@@ -91,6 +92,7 @@ da tabela abaixo. Rota que o
 | `/api/relatorios/ocupacao` | | ✓ | |
 | `/api/relatorios/planos-sem-cobranca` (JSON e XLSX) | | ✓ | ✓ |
 | `/api/nfse-emitidas`, `/api/relatorios/nfse`, `/api/relatorios/financeiro`, `/api/relatorios/recebimentos` | | | ✓ |
+| `GET /api/configuracao-fiscal` (#302; o `PUT` é só do `ADMIN`) | | | ✓ |
 | `GET /profissionais`, `GET /profissionais/{id}` | ✓ | ✓ | ✓ |
 | `GET /profissionais/{id}/disponibilidades` (e `/verificar`) | ✓ | ✓ | ✓ |
 | `/profissionais/{id}/relatorio-pagamento` (JSON e PDF) | | | ✓ |
@@ -98,7 +100,7 @@ da tabela abaixo. Rota que o
 | `/users/me`, `/users/me/senha`, `/users/me/preferencias` | ✓ | ✓ | ✓ |
 
 Só de `ADMIN`: `/users/**` (exceto `/users/me*`), `/admin/**`, `/actuator/**` além de health/info, escrita de
-bloqueio do estúdio em `/bloqueios`, escrita em `/profissionais` e `/disponibilidades` (inclusive `POST /profissionais/{id}/disponibilidades`), `GET /pagamentos`, `GET /pagamentos/xlsx`, `/pagamentos/{id}/cobrancas`, `/pagamentos/{id}/correcao`, `/pagamentos/{id}/correcoes`, `/api/relatorios/aulas-sem-evolucao`, `/dashboard/indicadores` e
+bloqueio do estúdio em `/bloqueios`, escrita em `/profissionais` e `/disponibilidades` (inclusive `POST /profissionais/{id}/disponibilidades`), `GET /pagamentos`, `GET /pagamentos/xlsx`, `/pagamentos/{id}/cobrancas`, `/pagamentos/{id}/correcao`, `/pagamentos/{id}/correcoes`, `/api/relatorios/aulas-sem-evolucao`, `PUT /api/configuracao-fiscal`, `/dashboard/indicadores` e
 `/dashboard/aulas-por-profissional`. `PACIENTE` só acessa `/users/me*` até o portal do paciente existir.
 
 O cadastro de usuários é restrito a administradores (`POST /users`); não há registro público. Em desenvolvimento, use um dos [usuários de seed](banco-de-dados.md#usuários-de-seed-perfil-dev); em produção, o admin inicial criado a partir de `APP_INITIAL_ADMIN_*`.
@@ -913,6 +915,26 @@ existia à época do registro.
 |---|---|---|
 | `POST` | `/api/nfse-emitidas` | Registrar ou atualizar a NFSE emitida de um paciente em uma competência |
 | `GET` | `/api/nfse-emitidas/paciente/{pacienteId}` | Listar as NFSEs emitidas registradas para um paciente (paginado) |
+
+## Configuração fiscal
+
+Dados fiscais do estúdio que servem de sugestão inicial para cada NFS-e (#302).
+
+| Método | Endpoint | Descrição |
+|---|---|---|
+| `GET` | `/api/configuracao-fiscal` | Consultar. **`204` sem corpo** enquanto não houver configuração. `ADMIN` e `FINANCEIRO` |
+| `PUT` | `/api/configuracao-fiscal` | Criar ou substituir. Só `ADMIN` |
+
+- O `PUT` substitui a configuração inteira: opcional ausente ou em branco fica nulo. O primeiro save vai sem `version`; os
+  seguintes devolvem a recebida. Versão ausente ou desatualizada responde `409` `concurrent-modification`.
+- O `cnpj` é aceito com ou sem máscara, numérico ou alfanumérico, e gravado sem máscara, com os dígitos verificadores
+  conferidos.
+- Os códigos são texto, com os zeros à esquerda. O campo da DPS de cada um e os valores aceitos estão no OpenAPI. Fora do
+  tamanho ou do domínio do leiaute, a resposta é `400` com o campo em `campos`.
+- `aliquotaSimplesNacional` vai de `0` a `99.99`, com até duas casas: é o que o `pTotTribSN` comporta no leiaute 1.02.
+- `modeloDescricaoServico` precisa conter o marcador `{competencia}`, trocado por `MM/AAAA`.
+- Com `informarIbsCbs` `true`, `cstIbsCbs` e `classificacaoTributariaIbsCbs` são obrigatórios (`400`, com o nome do campo em
+  `detail`).
 
 ## Dashboard
 

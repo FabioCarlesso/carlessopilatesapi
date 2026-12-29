@@ -40,7 +40,8 @@ class OpenApiVersaoContratoTest {
                 "EvolucaoSessaoUpdateDTO",
                 "ReavaliacaoUpdateDTO",
                 "UserUpdateDTO",
-                "PreferenciasUsuarioRequestDTO"
+                "PreferenciasUsuarioRequestDTO",
+                "ConfiguracaoFiscalRequestDTO"
             })
     void versionDoUpdate_publicaExemploZeroEOpcional(String schema) throws Exception {
         String dto = "$.components.schemas." + schema;
@@ -63,7 +64,8 @@ class OpenApiVersaoContratoTest {
                 "/evolucoes-sessao/{id}",
                 "/reavaliacoes/{id}",
                 "/users/{id}",
-                "/users/me/preferencias"
+                "/users/me/preferencias",
+                "/api/configuracao-fiscal"
             })
     void updateComVersion_declara409ComExemploDeConcorrenciaSemPerderO200(String rota) throws Exception {
         String respostas = "$.paths['" + rota + "'].put.responses";

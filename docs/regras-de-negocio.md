@@ -302,7 +302,7 @@ inadimplência, no XLSX e no financeiro do paciente (#272). Agora a área de cob
   - se o paciente não tem CPF nem tomador, o item sai com `pendencia` preenchida, **sem derrubar o relatório**. Antes, um único paciente sem CPF fazia a competência inteira responder `422`
 - O tomador é ignorado enquanto `cpfNaNota` for `false`, mas o vínculo fica guardado: desmarcar e marcar de novo não obriga a escolher o tomador outra vez
 - O filtro opcional `cpfNaNota` retorna só quem deseja (`true`) ou não (`false`) CPF na nota; `tomadorId` retorna as notas de um tomador, de todos os pacientes vinculados
-- `DescricaoServico` é gerada automaticamente como `Aulas de Pilates - Competência MM/AAAA`
+- `DescricaoServico` sai do modelo da [configuração fiscal](#configuração-fiscal); sem configuração, é `Aulas de Pilates - Competência MM/AAAA`
 - `NotaAnteriorEmitida` é baseada nas NFSEs emitidas persistidas (`notas_fiscais_emitidas`): `true` quando existe nota registrada para o paciente em competência anterior à consultada
 - O filtro opcional `notaAnteriorEmitida` permite retornar apenas registros com ou sem nota anterior emitida
 - `formato` aceita `JSON`, `CSV` e `XLSX`; CSV e XLSX retornam `Content-Disposition: attachment` com nome `relatorio-nfse-{MM-AAAA}.{ext}`
@@ -310,6 +310,19 @@ inadimplência, no XLSX e no financeiro do paciente (#272). Agora a área de cob
 - As NFSEs emitidas são registradas via `POST /api/nfse-emitidas` (upsert por `(paciente, competência)`): paciente inexistente retorna `404`; paciente **inativo é aceito** (#239), porque quem pagou e foi inativado depois continua devendo a nota da competência e aparece no relatório, `competencia` no formato `MM/AAAA` (`400`), `numeroNota` no máximo 60 caracteres (`400`), `dataEmissao` não futura (`422`) e `valor`, quando informado, maior que zero (`422`). O upsert é idempotente mesmo sob concorrência: a colisão da constraint única `(paciente, competência)` é repetida automaticamente como atualização
 - O **link do arquivo** da NFSE emitida (`linkArquivo`, #295) é opcional e aceita só endereços `http://` ou `https://` com até 2048 caracteres (`400`); recusar outros esquemas impede que um `javascript:` chegue ao link da tela. Texto em branco vira nulo, e omitir o campo numa atualização apaga o link (o upsert substitui todos os campos). O sistema só guarda o endereço: não faz upload nem acessa o arquivo, e o link não vai para o log, porque pode dar acesso a um documento com CPF
 - Timestamps e autoria das NFSEs emitidas seguem a [auditoria de criação/alteração](#auditoria-de-criação-e-alteração)
+
+### Configuração fiscal
+
+- Registro único com os dados que se repetem em todas as notas (#302): prestador, regime tributário, códigos do serviço,
+  tributação e modelo da descrição. São a **sugestão inicial** de cada nota: mudar a configuração não altera notas já salvas
+- O `ADMIN` altera; o `FINANCEIRO` só consulta. A tabela nasce vazia, e os valores entram só pela aplicação: o repositório
+  é público, então eles não vão para código, migration, seed nem documentação
+- São validados o formato e o domínio de cada campo pelo leiaute 1.02 da DPS. As regras que cruzam campos (por exemplo, o
+  regime de apuração só valer para ME/EPP) e a existência do código nas tabelas oficiais não são conferidas aqui
+- Com `informarIbsCbs` `true`, o CST e a classificação tributária do IBS/CBS são obrigatórios. Com `false`, códigos
+  informados ficam guardados
+- A versão é obrigatória quando já há configuração: quem abriu a tela ainda vazia não sobrescreve o cadastro feito por
+  outra pessoa. Dois primeiros cadastros simultâneos também terminam em um `200` e um `409`
 
 ## Geração de Aulas
 
@@ -721,6 +734,7 @@ paciente se sobrescreviam em silêncio e a alteração de uma se perdia sem avis
   profissional, realizar/cancelar sessão, troca de senha (que mexe em `users`). Um formulário aberto antes dessas
   ações recebe `409` ao salvar. Realizar/cancelar sessão é um UPDATE em massa, que não passa pelo `@Version`: a
   query incrementa a versão explicitamente, e a resposta relê a sessão para já devolver a versão nova.
+- `ConfiguracaoFiscal` nasceu sem o modo legado: a versão é exigida desde a [#302](#configuração-fiscal).
 - `Pagamento` ficou de fora: suas transições já são protegidas por regras de status e constraints.
 
 ## Relatório financeiro consolidado
@@ -898,7 +912,7 @@ Autor e momento da criação e da última alteração são gravados automaticame
 superclasse `EntidadeAuditavel`. Nenhum service preenche esses campos, e o que o cliente enviar neles é ignorado.
 
 - **Entidades auditadas:** pacientes, profissionais, planos, pagamentos, aulas, lista de espera, bloqueios de agenda,
-  NFS-e emitidas e os dados clínicos (anamnese, avaliação fisioterapêutica, análise postural, plano de tratamento,
+  NFS-e emitidas, configuração fiscal e os dados clínicos (anamnese, avaliação fisioterapêutica, análise postural, plano de tratamento,
   sessão, evolução de sessão e reavaliação).
 - **Fora da auditoria:** registros técnicos (`users`, preferências, refresh e reset tokens), a foto da análise
   postural (a análise em si é auditada) e os contatos de cobrança, que já guardam `registradoPor`/`registradoEm` e

@@ -24,11 +24,15 @@ public class RelatorioNfseService {
 
     private final PagamentoRepository pagamentoRepository;
     private final NotaFiscalEmitidaRepository notaFiscalEmitidaRepository;
+    private final ConfiguracaoFiscalService configuracaoFiscalService;
 
     public RelatorioNfseService(
-            PagamentoRepository pagamentoRepository, NotaFiscalEmitidaRepository notaFiscalEmitidaRepository) {
+            PagamentoRepository pagamentoRepository,
+            NotaFiscalEmitidaRepository notaFiscalEmitidaRepository,
+            ConfiguracaoFiscalService configuracaoFiscalService) {
         this.pagamentoRepository = pagamentoRepository;
         this.notaFiscalEmitidaRepository = notaFiscalEmitidaRepository;
+        this.configuracaoFiscalService = configuracaoFiscalService;
     }
 
     static final String PENDENCIA_SEM_CPF = "Paciente deseja CPF/CNPJ na nota, mas o CPF não está cadastrado";
@@ -50,8 +54,10 @@ public class RelatorioNfseService {
                 pagamentoRepository.findPagamentosConfirmadosParaRelatorioNfse(StatusPagamento.PAGO, inicio, fim);
         Set<Long> pacientesComNotaAnterior = buscarPacientesComNotaEmitidaAntes(pagamentos, inicio);
 
+        String descricaoServico = configuracaoFiscalService.descricaoServico(competencia);
+
         return pagamentos.stream()
-                .map(pagamento -> montarItem(pagamento, competencia, pacientesComNotaAnterior))
+                .map(pagamento -> montarItem(pagamento, competencia, descricaoServico, pacientesComNotaAnterior))
                 .filter(item ->
                         notaAnteriorEmitida == null || Objects.equals(item.notaAnteriorEmitida(), notaAnteriorEmitida))
                 .filter(item -> cpfNaNota == null || item.cpfNaNota() == cpfNaNota)
@@ -74,7 +80,7 @@ public class RelatorioNfseService {
     }
 
     private RelatorioNfseResponseDTO montarItem(
-            Pagamento pagamento, String competencia, Set<Long> pacientesComNotaAnterior) {
+            Pagamento pagamento, String competencia, String descricaoServico, Set<Long> pacientesComNotaAnterior) {
         Paciente paciente = pagamento.getPaciente();
         validarDadosParaEmissao(pagamento, paciente);
 
@@ -98,7 +104,7 @@ public class RelatorioNfseService {
                 cpfCnpj,
                 pagamento.getValor(),
                 competencia,
-                "Aulas de Pilates - Competência " + competencia,
+                descricaoServico,
                 pacientesComNotaAnterior.contains(paciente.getId()),
                 pagamento.getDataPagamento(),
                 "",

@@ -71,6 +71,7 @@ O projeto utiliza **Flyway** para versionamento e execução automática das mig
 | `V63__add_cor_profissionais.sql` | Cor do profissional na agenda (#278). Em `profissionais`, adiciona `cor` (`VARCHAR(7)`, opcional; `CHECK ck_profissionais_cor`: nula ou `#RRGGBB` em maiúsculas). Todos os profissionais existentes ficam sem cor, e o FE cai na paleta automática. Sem backfill |
 | `V64__add_relatos_queixas_evolucao.sql` | Relatos e queixas do paciente na evolução (#289). Em `evolucoes_sessao`, adiciona `relatos_queixas_paciente` (`TEXT`, opcional). As evoluções existentes ficam sem o campo. Sem backfill |
 | `V65__add_link_arquivo_notas_fiscais_emitidas.sql` | Link do arquivo da NFSE emitida (#295). Em `notas_fiscais_emitidas`, adiciona `link_arquivo` (`VARCHAR(2048)`, opcional). As notas existentes ficam sem link. Sem backfill |
+| `V66__create_configuracao_fiscal_table.sql` | Configuração fiscal do estúdio para a NFS-e (#302): tabela `configuracao_fiscal` com um único registro (`CHECK` de `id = 1`), dados do prestador, códigos fiscais em texto com os tamanhos do leiaute 1.02 da DPS, `aliquota_simples_nacional` (`NUMERIC(4,2)`), `modelo_descricao_servico` (`VARCHAR(2000)`), `version` e as quatro colunas de auditoria. Nasce vazia: os valores são preenchidos pela aplicação |
 
 ## Migrations de seed (`db/seed/`) — apenas perfil `dev`
 

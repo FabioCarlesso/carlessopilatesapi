@@ -32,6 +32,9 @@ class RelatorioNfseServiceTest {
     @Mock
     NotaFiscalEmitidaRepository notaFiscalEmitidaRepository;
 
+    @Mock
+    ConfiguracaoFiscalService configuracaoFiscalService;
+
     @InjectMocks
     RelatorioNfseService service;
 
@@ -47,6 +50,8 @@ class RelatorioNfseServiceTest {
         when(notaFiscalEmitidaRepository.findPacienteIdsComNotaEmitidaAntes(List.of(1L), LocalDate.of(2026, 4, 1)))
                 .thenReturn(List.of(1L));
 
+        when(configuracaoFiscalService.descricaoServico("04/2026")).thenReturn("Descrição configurada 04/2026");
+
         var relatorio = service.gerar("04/2026", null, null, null);
 
         assertThat(relatorio).singleElement().satisfies(item -> {
@@ -54,7 +59,7 @@ class RelatorioNfseServiceTest {
             assertThat(item.cpfCnpj()).isEqualTo("11122233344");
             assertThat(item.valorPago()).isEqualByComparingTo("250.00");
             assertThat(item.competencia()).isEqualTo("04/2026");
-            assertThat(item.descricaoServico()).isEqualTo("Aulas de Pilates - Competência 04/2026");
+            assertThat(item.descricaoServico()).isEqualTo("Descrição configurada 04/2026");
             assertThat(item.notaAnteriorEmitida()).isTrue();
             assertThat(item.dataPagamento()).isEqualTo(LocalDate.of(2026, 4, 10));
             assertThat(item.observacoes()).isEmpty();
