@@ -123,7 +123,8 @@ original e `detail` sempre neutro (o título do tipo), já que a mensagem da exc
 - **`type`** é o código estável do erro: o cliente deve reagir a ele, nunca ao texto de `detail`. As URIs só
   identificam o tipo — não precisam abrir no navegador.
 - **`detail`** é a mensagem legível da ocorrência (a que antes vinha em `erro`).
-- **`campos`** só aparece em `validation`, com um item por campo ou parâmetro inválido.
+- **`campos`** aparece em `validation`, com um item por campo ou parâmetro inválido, e no `business-rule` que aponta campos
+  (`CamposInvalidosException`, usada na emissão da NFSE).
 
 ### Catálogo de `type`
 

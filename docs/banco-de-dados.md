@@ -72,6 +72,7 @@ O projeto utiliza **Flyway** para versionamento e execução automática das mig
 | `V64__add_relatos_queixas_evolucao.sql` | Relatos e queixas do paciente na evolução (#289). Em `evolucoes_sessao`, adiciona `relatos_queixas_paciente` (`TEXT`, opcional). As evoluções existentes ficam sem o campo. Sem backfill |
 | `V65__add_link_arquivo_notas_fiscais_emitidas.sql` | Link do arquivo da NFSE emitida (#295). Em `notas_fiscais_emitidas`, adiciona `link_arquivo` (`VARCHAR(2048)`, opcional). As notas existentes ficam sem link. Sem backfill |
 | `V66__create_configuracao_fiscal_table.sql` | Configuração fiscal do estúdio para a NFS-e (#302): tabela `configuracao_fiscal` com um único registro (`CHECK` de `id = 1`), dados do prestador, códigos fiscais em texto com os tamanhos do leiaute 1.02 da DPS, `aliquota_simples_nacional` (`NUMERIC(4,2)`), `modelo_descricao_servico` (`VARCHAR(2000)`), `version` e as quatro colunas de auditoria. Nasce vazia: os valores são preenchidos pela aplicação |
+| `V67__add_nota_fiscal_por_pagamento.sql` | Nota ligada ao pagamento (#303). Em `notas_fiscais_emitidas`: `pagamento_id` (FK, único), `situacao` (`RASCUNHO` ou `EMITIDA`; as existentes viram `EMITIDA`), `version`, a cópia dos dados da nota (36 colunas opcionais) e `data_emissao` opcional só no rascunho (`CHECK`). O `UNIQUE (paciente_id, competencia)` vira índice parcial, só para as notas sem pagamento. Endereço opcional em `tomadores` e `municipio_codigo_ibge` em `pacientes` e `tomadores`. Sem backfill do vínculo |
 
 ## Migrations de seed (`db/seed/`) — apenas perfil `dev`
 

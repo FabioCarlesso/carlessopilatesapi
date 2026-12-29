@@ -36,7 +36,7 @@ class TomadorControllerTest {
     private CustomUserDetailsService customUserDetailsService;
 
     private TomadorResponseDTO response() {
-        return new TomadorResponseDTO(3L, "Empresa Ltda", "11222333000181", null, null, null, true, 2L, 0L);
+        return new TomadorResponseDTO(3L, "Empresa Ltda", "11222333000181", null, null, null, null, true, 2L, 0L);
     }
 
     @Test

@@ -24,6 +24,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -46,10 +47,25 @@ class NotaFiscalEmitidaServiceTest {
     }
 
     @Test
+    void registrar_atualizacoesSimultaneas_repeteQuandoAVersaoColide() {
+        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente()));
+        when(repository.findByPacienteIdAndCompetenciaAndPagamentoIsNull(1L, LocalDate.of(2026, 4, 1)))
+                .thenReturn(Optional.empty());
+        when(repository.save(any(NotaFiscalEmitida.class)))
+                .thenThrow(new ObjectOptimisticLockingFailureException(NotaFiscalEmitida.class, 5L))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        var response = service.registrar(
+                new NotaFiscalEmitidaRequestDTO(1L, "04/2026", "NF-123", LocalDate.of(2026, 4, 15), null, null, null));
+
+        assertThat(response.numeroNota()).isEqualTo("NF-123");
+    }
+
+    @Test
     void registrar_quandoNaoExiste_deveCriarNota() {
         Paciente paciente = paciente();
         when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
-        when(repository.findByPacienteIdAndCompetencia(1L, LocalDate.of(2026, 4, 1)))
+        when(repository.findByPacienteIdAndCompetenciaAndPagamentoIsNull(1L, LocalDate.of(2026, 4, 1)))
                 .thenReturn(Optional.empty());
         when(repository.save(any(NotaFiscalEmitida.class))).thenAnswer(inv -> {
             NotaFiscalEmitida n = inv.getArgument(0);
@@ -89,7 +105,7 @@ class NotaFiscalEmitidaServiceTest {
         existente.setDataCriacao(LocalDateTime.of(2026, 4, 5, 10, 0));
 
         when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
-        when(repository.findByPacienteIdAndCompetencia(1L, LocalDate.of(2026, 4, 1)))
+        when(repository.findByPacienteIdAndCompetenciaAndPagamentoIsNull(1L, LocalDate.of(2026, 4, 1)))
                 .thenReturn(Optional.of(existente));
         when(repository.save(any(NotaFiscalEmitida.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -110,7 +126,7 @@ class NotaFiscalEmitidaServiceTest {
         Paciente inativo = paciente();
         inativo.setAtivo(false);
         when(pacienteRepository.findById(1L)).thenReturn(Optional.of(inativo));
-        when(repository.findByPacienteIdAndCompetencia(1L, LocalDate.of(2026, 4, 1)))
+        when(repository.findByPacienteIdAndCompetenciaAndPagamentoIsNull(1L, LocalDate.of(2026, 4, 1)))
                 .thenReturn(Optional.empty());
         when(repository.save(any(NotaFiscalEmitida.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -204,7 +220,7 @@ class NotaFiscalEmitidaServiceTest {
     void registrar_deveDevolverOLinkNaResposta() {
         Paciente paciente = paciente();
         when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
-        when(repository.findByPacienteIdAndCompetencia(1L, LocalDate.of(2026, 4, 1)))
+        when(repository.findByPacienteIdAndCompetenciaAndPagamentoIsNull(1L, LocalDate.of(2026, 4, 1)))
                 .thenReturn(Optional.empty());
         when(repository.save(any(NotaFiscalEmitida.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -226,7 +242,7 @@ class NotaFiscalEmitidaServiceTest {
             existente.setLinkArquivo(linkExistente);
         }
         when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
-        when(repository.findByPacienteIdAndCompetencia(1L, LocalDate.of(2026, 4, 1)))
+        when(repository.findByPacienteIdAndCompetenciaAndPagamentoIsNull(1L, LocalDate.of(2026, 4, 1)))
                 .thenReturn(Optional.ofNullable(existente));
         when(repository.save(any(NotaFiscalEmitida.class))).thenAnswer(inv -> inv.getArgument(0));
 

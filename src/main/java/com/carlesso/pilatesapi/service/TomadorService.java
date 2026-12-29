@@ -56,6 +56,7 @@ public class TomadorService {
         tomador.setEmail(vazioComoNulo(dto.email()));
         tomador.setTelefone(vazioComoNulo(dto.telefone()));
         tomador.setObservacoes(vazioComoNulo(dto.observacoes()));
+        if (dto.endereco() != null) tomador.setEndereco(dto.endereco().toEntity());
         return TomadorResponseDTO.from(repository.save(tomador), 0);
     }
 
@@ -97,6 +98,7 @@ public class TomadorService {
         if (dto.email() != null) tomador.setEmail(vazioComoNulo(dto.email()));
         if (dto.telefone() != null) tomador.setTelefone(vazioComoNulo(dto.telefone()));
         if (dto.observacoes() != null) tomador.setObservacoes(vazioComoNulo(dto.observacoes()));
+        if (dto.endereco() != null) tomador.setEndereco(dto.endereco().toEntity());
         Tomador salvo = repository.saveAndFlush(tomador);
         return TomadorResponseDTO.from(salvo, contarPacientes(List.of(id)).getOrDefault(id, 0L));
     }

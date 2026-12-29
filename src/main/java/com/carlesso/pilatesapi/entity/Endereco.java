@@ -1,5 +1,6 @@
 package com.carlesso.pilatesapi.entity;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 
 @Embeddable
@@ -12,15 +13,27 @@ public class Endereco {
     private String uf;
     private String cep;
 
+    /** Exigido na NFS-e de tomador com CNPJ (#303). */
+    @Column(name = "municipio_codigo_ibge", length = 7)
+    private String municipioCodigoIbge;
+
     public Endereco() {}
 
-    public Endereco(String logradouro, String numero, String bairro, String cidade, String uf, String cep) {
+    public Endereco(
+            String logradouro,
+            String numero,
+            String bairro,
+            String cidade,
+            String uf,
+            String cep,
+            String municipioCodigoIbge) {
         this.logradouro = logradouro;
         this.numero = numero;
         this.bairro = bairro;
         this.cidade = cidade;
         this.uf = uf;
         this.cep = cep;
+        this.municipioCodigoIbge = municipioCodigoIbge;
     }
 
     public String getLogradouro() {
@@ -69,5 +82,13 @@ public class Endereco {
 
     public void setCep(String cep) {
         this.cep = cep;
+    }
+
+    public String getMunicipioCodigoIbge() {
+        return municipioCodigoIbge;
+    }
+
+    public void setMunicipioCodigoIbge(String municipioCodigoIbge) {
+        this.municipioCodigoIbge = municipioCodigoIbge;
     }
 }

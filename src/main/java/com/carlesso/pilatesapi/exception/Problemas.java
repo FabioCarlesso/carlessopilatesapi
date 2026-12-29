@@ -52,6 +52,13 @@ public final class Problemas {
                 });
     }
 
+    /** Regra de negócio que aponta os campos envolvidos, no mesmo formato da validação. */
+    public static ProblemDetail regraNegocio(String detalhe, List<CampoInvalido> campos) {
+        ProblemDetail problema = de(TipoProblema.REGRA_NEGOCIO, detalhe);
+        problema.setProperty(PROPRIEDADE_CAMPOS, campos);
+        return problema;
+    }
+
     public static ProblemDetail validacao(List<CampoInvalido> campos) {
         ProblemDetail problema = de(TipoProblema.VALIDACAO, TipoProblema.VALIDACAO.titulo());
         problema.setProperty(PROPRIEDADE_CAMPOS, campos);

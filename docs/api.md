@@ -27,6 +27,7 @@ sessão, reavaliações, usuários, preferências do usuário e faixas de dispon
 - `GET /users/me/preferencias` de quem nunca salvou devolve os padrões com `version: null`; o primeiro save
   também vai sem versão.
 - `PUT /api/configuracao-fiscal` não tem modo legado: com a configuração já cadastrada, omitir `version` também é `409`.
+  O mesmo vale para as gravações de [`/api/nfse/pagamentos`](#nota-de-cada-pagamento); só o `DELETE` do rascunho aceita omiti-la.
 
 ## Autoria (`criadoPor` / `alteradoPor`)
 
@@ -91,7 +92,7 @@ da tabela abaixo. Rota que o
 | `/api/relatorios/frequencia` (JSON e XLSX) | | ✓ | |
 | `/api/relatorios/ocupacao` | | ✓ | |
 | `/api/relatorios/planos-sem-cobranca` (JSON e XLSX) | | ✓ | ✓ |
-| `/api/nfse-emitidas`, `/api/relatorios/nfse`, `/api/relatorios/financeiro`, `/api/relatorios/recebimentos` | | | ✓ |
+| `/api/nfse/pagamentos`, `/api/nfse-emitidas`, `/api/relatorios/nfse`, `/api/relatorios/financeiro`, `/api/relatorios/recebimentos` | | | ✓ |
 | `GET /api/configuracao-fiscal` (#302; o `PUT` é só do `ADMIN`) | | | ✓ |
 | `GET /profissionais`, `GET /profissionais/{id}` | ✓ | ✓ | ✓ |
 | `GET /profissionais/{id}/disponibilidades` (e `/verificar`) | ✓ | ✓ | ✓ |
@@ -151,8 +152,11 @@ filtra as notas de um tomador por `tomadorId`.
 | `GET` | `/tomadores` | Listar (paginado, ordenado por nome). Filtros `nome`, `cpfCnpj` (parciais) e `ativo` (omitido = só ativos). Cada item traz `quantidadePacientes` |
 | `GET` | `/tomadores/{id}` | Buscar |
 | `GET` | `/tomadores/{id}/pacientes` | Pacientes vinculados (ativos ou não), por nome |
-| `PUT` | `/tomadores/{id}` | Atualização parcial com `version`: ausente mantém; em `email`, `telefone` e `observacoes`, vazio apaga |
+| `PUT` | `/tomadores/{id}` | Atualização parcial com `version`: ausente mantém; em `email`, `telefone` e `observacoes`, vazio apaga; `endereco` enviado substitui o endereço inteiro |
 | `PATCH` | `/tomadores/{id}/ativar` · `/inativar` | Soft delete. Inativar não desvincula os pacientes; só impede vínculos novos |
+
+O tomador aceita `endereco` opcional, com os mesmos campos do paciente (#303). Nos dois, `municipioCodigoIbge` é o código
+IBGE do município, com 7 dígitos (`400`), usado na NFS-e. Campo de endereço maior que a coluna também é `400`.
 
 Leitura (`GET`/`HEAD`) para a equipe toda — o formulário de paciente escolhe o tomador numa lista; escrita para
 `ADMIN`, `RECEPCAO` e `FINANCEIRO`.
@@ -916,6 +920,36 @@ existia à época do registro.
 | `POST` | `/api/nfse-emitidas` | Registrar ou atualizar a NFSE emitida de um paciente em uma competência |
 | `GET` | `/api/nfse-emitidas/paciente/{pacienteId}` | Listar as NFSEs emitidas registradas para um paciente (paginado) |
 
+`GET` traz `pagamentoId`: preenchido, a nota é de um pagamento e se edita pelas rotas abaixo; nulo, é do registro manual.
+
+## Nota de cada pagamento
+
+Conferência da nota de cada pagamento confirmado, antes e depois da emissão no portal nacional (#303). `ADMIN` e
+`FINANCEIRO`. Regras em [`regras-de-negocio.md`](regras-de-negocio.md#nota-de-cada-pagamento).
+
+| Método | Endpoint | Descrição |
+|---|---|---|
+| `GET` | `/api/nfse/pagamentos?mesPagamento=04/2026&situacao=` | Pagamentos `PAGO` do mês, com a situação da nota (`PENDENTE`, `RASCUNHO`, `EMITIDA`), pendências e avisos. Lista sem paginação, por nome do paciente |
+| `GET` | `/api/nfse/pagamentos/{pagamentoId}` | Nota salva ou, se `PENDENTE`, a proposta. Não grava nada |
+| `PUT` | `/api/nfse/pagamentos/{pagamentoId}/rascunho` | Salvar o rascunho: `{dados, version}` |
+| `DELETE` | `/api/nfse/pagamentos/{pagamentoId}/rascunho?version=` | Descartar o rascunho e voltar à proposta. `204`, mesmo sem rascunho |
+| `POST` | `/api/nfse/pagamentos/{pagamentoId}/emitir` | Marcar como emitida: `{dados, numeroNota, dataEmissao, linkArquivo, observacoes, version}` |
+| `PUT` | `/api/nfse/pagamentos/{pagamentoId}/emissao` | Corrigir `numeroNota`, `dataEmissao`, `linkArquivo` e `observacoes` de uma nota emitida |
+
+- `dados` é sempre a nota inteira: campo ausente ou em branco fica nulo. O `emitir` grava os `dados` enviados, e não os do
+  rascunho, para o registro ser igual ao que estava na tela.
+- `pendencias` impedem a emissão; `avisos` só pedem conferência. Cada item traz `campo`, com o caminho no JSON
+  (`dados.tomadorCpfCnpj`), e `mensagem`. É o mesmo caminho de `campos` nos erros `400` e `422`.
+- `version` vem nula enquanto a nota não foi salva, e só nesse caso pode faltar nas gravações.
+
+| Status | Quando |
+|---|---|
+| `400` | Campo maior que o permitido, link que não é `http(s)`, mês fora de `MM/AAAA` |
+| `404` | Pagamento inexistente |
+| `409` `conflict` | Nota já emitida |
+| `409` `concurrent-modification` | `version` ausente ou desatualizada |
+| `422` | Pagamento que não está `PAGO`; na emissão, campos em branco ou inválidos, todos de uma vez em `campos`; correção de nota ainda não emitida |
+
 ## Configuração fiscal
 
 Dados fiscais do estúdio que servem de sugestão inicial para cada NFS-e (#302).
@@ -1460,6 +1494,7 @@ Para que o relatório use dados reais em `notaAnteriorEmitida`, a última NFSE e
 - `competencia` é obrigatória no formato `MM/AAAA` (400 quando fora do formato).
 - `numeroNota` é opcional e limitado a 60 caracteres (400 quando excedido); `valor` e `observacoes` são opcionais; quando informado, `valor` deve ser maior que zero (422 caso contrário).
 - `linkArquivo` é opcional: o endereço do arquivo da nota no serviço de armazenamento da clínica (Drive, Dropbox etc.), devolvido na resposta e na listagem por paciente (#295). Aceita só `http://` ou `https://`, sem espaços e com até 2048 caracteres (400 com o campo `linkArquivo` em `campos` caso contrário). Texto em branco é gravado como nulo. Como o registro substitui todos os campos, omitir `linkArquivo` numa atualização apaga o link, como ocorre com `observacoes`.
+- A unicidade vale só entre as notas do registro manual: as [notas ligadas a pagamentos](#nota-de-cada-pagamento) não são alteradas por esta rota.
 - O registro é idempotente por `(paciente, competência)` inclusive sob concorrência: requisições simultâneas para o mesmo par resolvem para uma única nota (a colisão da constraint única é repetida automaticamente como atualização).
 
 `GET /api/nfse-emitidas/paciente/{pacienteId}` retorna uma página das notas registradas do paciente, da competência mais

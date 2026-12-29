@@ -75,6 +75,7 @@ O usuário com o papel `PROFISSIONAL` pode ser vinculado ao cadastro de profissi
 
 - Tomador é quem recebe a nota quando não é o próprio paciente: o responsável por alunos menores ou a empresa que paga as aulas (#229). **Um tomador atende vários pacientes** — irmãos com o mesmo responsável, funcionários da mesma empresa — e cada pagamento deles continua sendo uma nota
 - `nome` e `cpfCnpj` são obrigatórios. O CPF/CNPJ é gravado só com dígitos e precisa ter 11 ou 14 (`400`); é único entre tomadores (`409`), com `UNIQUE` e `CHECK` de formato no banco. Os dígitos verificadores são conferidos na tela, não na API, como no CPF do paciente
+- O endereço é opcional, com o código IBGE do município (#303); a NFS-e o exige quando o tomador tem CNPJ
 - O vínculo com o paciente muda só por `PATCH /pacientes/{id}/tomador`, nunca pelo `PUT` do paciente: assim, desmarcar "CPF na nota" não apaga o tomador
 - Tomador inativo não recebe vínculo novo (`422`); os pacientes já vinculados continuam com ele, e as notas deles seguem saindo no tomador. Inativar é soft delete, como em pacientes e profissionais
 
@@ -311,6 +312,36 @@ inadimplência, no XLSX e no financeiro do paciente (#272). Agora a área de cob
 - O **link do arquivo** da NFSE emitida (`linkArquivo`, #295) é opcional e aceita só endereços `http://` ou `https://` com até 2048 caracteres (`400`); recusar outros esquemas impede que um `javascript:` chegue ao link da tela. Texto em branco vira nulo, e omitir o campo numa atualização apaga o link (o upsert substitui todos os campos). O sistema só guarda o endereço: não faz upload nem acessa o arquivo, e o link não vai para o log, porque pode dar acesso a um documento com CPF
 - Timestamps e autoria das NFSEs emitidas seguem a [auditoria de criação/alteração](#auditoria-de-criação-e-alteração)
 
+### Nota de cada pagamento
+
+Cada pagamento `PAGO` tem no máximo uma nota (#303), em três situações: `PENDENTE` (nada salvo), `RASCUNHO` e `EMITIDA`. A
+emissão continua manual, no portal nacional: o sistema prepara os dados e registra o resultado.
+
+- **Proposta:** montada a cada consulta, sem gravar, com o que existir no pagamento, no cadastro e na
+  [configuração fiscal](#configuração-fiscal). O que falta vem em branco e nas pendências
+  - O tomador segue `cpfNaNota`, como no relatório: sem ela, a nota sai sem tomador; com ela, é o tomador vinculado ou o
+    próprio paciente, com o endereço do cadastro
+  - A competência é o `periodoInicio` do pagamento, e a lista filtra pela `dataPagamento`. Pagamento adiantado, com período
+    que ainda não começou, fica com pendência na data de competência até alguém ajustá-la ou o período começar
+- **Rascunho:** guarda uma cópia de todos os dados. Aceita campo em branco ou inválido e não altera paciente, tomador nem
+  configuração; mudanças feitas neles depois também não chegam à nota. Descartá-lo refaz a proposta
+- **Emissão:** exige número, data não futura e nenhuma pendência; os problemas saem todos juntos (`422`). Depois dela, só
+  número, data, link e observações mudam (`409` para o resto). Não há como desfazer uma emissão registrada por engano
+- Só pagamento `PAGO` aceita nota (`422`), de paciente ativo ou não
+- **Pendências** (impedem a emissão), pelo leiaute 1.02 da DPS: obrigatórios, formato e domínio dos códigos, dígitos do CPF
+  e do CNPJ, e as regras que cruzam campos:
+  - competência não posterior à emissão;
+  - regime de apuração obrigatório para ME/EPP e proibido para os demais; com apuração toda pelo Simples, regime especial `0`;
+  - alíquota do Simples só para ME/EPP; código de tributação municipal proibido para MEI;
+  - com CPF/CNPJ, nome obrigatório; sem ele, todos os dados do tomador em branco;
+  - tomador com CNPJ ou ISSQN retido pelo tomador exige endereço completo, com o código IBGE
+- **Avisos** (não impedem): endereço incompleto de tomador com CPF; ME/EPP sem alíquota; valor da nota diferente do valor
+  atual do pagamento; e nota do registro manual do mesmo paciente, no mês do pagamento ou no da competência, que pode ser
+  deste pagamento. As notas antigas não são ligadas automaticamente
+- Não é conferido o que depende de tabela oficial, como o CEP pertencer ao município ou o código do serviço existir
+- Rascunhos não aparecem em `GET /api/nfse-emitidas/paciente/{id}` nem contam em `notaAnteriorEmitida`; as emitidas, sim
+- CPF, endereço e link do arquivo não vão para o log
+
 ### Configuração fiscal
 
 - Registro único com os dados que se repetem em todas as notas (#302): prestador, regime tributário, códigos do serviço,
@@ -318,7 +349,8 @@ inadimplência, no XLSX e no financeiro do paciente (#272). Agora a área de cob
 - O `ADMIN` altera; o `FINANCEIRO` só consulta. A tabela nasce vazia, e os valores entram só pela aplicação: o repositório
   é público, então eles não vão para código, migration, seed nem documentação
 - São validados o formato e o domínio de cada campo pelo leiaute 1.02 da DPS. As regras que cruzam campos (por exemplo, o
-  regime de apuração só valer para ME/EPP) e a existência do código nas tabelas oficiais não são conferidas aqui
+  regime de apuração só valer para ME/EPP) são conferidas em [cada nota](#nota-de-cada-pagamento); a existência do código
+  nas tabelas oficiais não é conferida
 - Com `informarIbsCbs` `true`, o CST e a classificação tributária do IBS/CBS são obrigatórios. Com `false`, códigos
   informados ficam guardados
 - A versão é obrigatória quando já há configuração: quem abriu a tela ainda vazia não sobrescreve o cadastro feito por
@@ -734,7 +766,8 @@ paciente se sobrescreviam em silêncio e a alteração de uma se perdia sem avis
   profissional, realizar/cancelar sessão, troca de senha (que mexe em `users`). Um formulário aberto antes dessas
   ações recebe `409` ao salvar. Realizar/cancelar sessão é um UPDATE em massa, que não passa pelo `@Version`: a
   query incrementa a versão explicitamente, e a resposta relê a sessão para já devolver a versão nova.
-- `ConfiguracaoFiscal` nasceu sem o modo legado: a versão é exigida desde a [#302](#configuração-fiscal).
+- `ConfiguracaoFiscal` nasceu sem o modo legado: a versão é exigida desde a [#302](#configuração-fiscal). A nota de cada
+  pagamento também (#303). No registro manual de NFSE, a colisão de versão repete a gravação, que continua idempotente.
 - `Pagamento` ficou de fora: suas transições já são protegidas por regras de status e constraints.
 
 ## Relatório financeiro consolidado

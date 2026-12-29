@@ -2,6 +2,7 @@ package com.carlesso.pilatesapi.dto;
 
 import com.carlesso.pilatesapi.entity.NotaFiscalEmitida;
 import com.carlesso.pilatesapi.util.CompetenciaUtils;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -17,6 +18,10 @@ public record NotaFiscalEmitidaResponseDTO(
         BigDecimal valor,
         String observacoes,
         String linkArquivo,
+        @Schema(
+                        description =
+                                "Pagamento da nota; nulo nas do registro manual. Com ele, a nota é editada em /api/nfse/pagamentos/{pagamentoId}")
+                Long pagamentoId,
         LocalDateTime dataCriacao,
         LocalDateTime dataAtualizacao) {
     public static NotaFiscalEmitidaResponseDTO from(NotaFiscalEmitida n) {
@@ -30,6 +35,7 @@ public record NotaFiscalEmitidaResponseDTO(
                 n.getValor(),
                 n.getObservacoes(),
                 n.getLinkArquivo(),
+                n.getPagamento() == null ? null : n.getPagamento().getId(),
                 n.getDataCriacao(),
                 n.getDataAtualizacao());
     }

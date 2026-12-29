@@ -3,7 +3,6 @@ package com.carlesso.pilatesapi.service;
 import com.carlesso.pilatesapi.dto.PacienteRequestDTO;
 import com.carlesso.pilatesapi.dto.PacienteResponseDTO;
 import com.carlesso.pilatesapi.dto.PacienteUpdateDTO;
-import com.carlesso.pilatesapi.entity.Endereco;
 import com.carlesso.pilatesapi.entity.Paciente;
 import com.carlesso.pilatesapi.entity.Profissional;
 import com.carlesso.pilatesapi.entity.Tomador;
@@ -64,13 +63,7 @@ public class PacienteService {
             paciente.setProfissionalPadrao(profissionalAtivo(dto.profissionalPadraoId()));
         }
         if (dto.endereco() != null) {
-            paciente.setEndereco(new Endereco(
-                    dto.endereco().logradouro(),
-                    dto.endereco().numero(),
-                    dto.endereco().bairro(),
-                    dto.endereco().cidade(),
-                    dto.endereco().uf(),
-                    dto.endereco().cep()));
+            paciente.setEndereco(dto.endereco().toEntity());
         }
         return PacienteResponseDTO.from(repository.save(paciente));
     }
@@ -105,13 +98,7 @@ public class PacienteService {
         if (dto.cpfNaNota() != null) paciente.setCpfNaNota(dto.cpfNaNota());
         if (dto.profissionalPadraoId() != null) definirProfissionalPadrao(paciente, dto.profissionalPadraoId());
         if (dto.endereco() != null) {
-            paciente.setEndereco(new Endereco(
-                    dto.endereco().logradouro(),
-                    dto.endereco().numero(),
-                    dto.endereco().bairro(),
-                    dto.endereco().cidade(),
-                    dto.endereco().uf(),
-                    dto.endereco().cep()));
+            paciente.setEndereco(dto.endereco().toEntity());
         }
         return PacienteResponseDTO.from(repository.saveAndFlush(paciente));
     }

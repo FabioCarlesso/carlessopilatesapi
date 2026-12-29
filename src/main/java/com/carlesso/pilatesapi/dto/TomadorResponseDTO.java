@@ -9,6 +9,7 @@ public record TomadorResponseDTO(
         String email,
         String telefone,
         String observacoes,
+        EnderecoDTO endereco,
         boolean ativo,
         long quantidadePacientes,
         Long version) {
@@ -21,6 +22,7 @@ public record TomadorResponseDTO(
                 t.getEmail(),
                 t.getTelefone(),
                 t.getObservacoes(),
+                EnderecoDTO.from(t.getEndereco()),
                 t.isAtivo(),
                 quantidadePacientes,
                 t.getVersion());

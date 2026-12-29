@@ -192,6 +192,7 @@ class NotaFiscalEmitidaControllerTest {
                 new BigDecimal("250.00"),
                 "ok",
                 "https://drive.example.com/nota.pdf",
+                null,
                 LocalDateTime.of(2026, 4, 15, 10, 0),
                 null);
     }

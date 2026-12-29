@@ -1,6 +1,7 @@
 package com.carlesso.pilatesapi.config;
 
 import com.carlesso.pilatesapi.exception.BusinessException;
+import com.carlesso.pilatesapi.exception.CamposInvalidosException;
 import com.carlesso.pilatesapi.exception.ConflictException;
 import com.carlesso.pilatesapi.exception.Problemas;
 import com.carlesso.pilatesapi.exception.ResourceNotFoundException;
@@ -94,6 +95,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ProblemDetail handleBusiness(BusinessException e) {
         return Problemas.de(TipoProblema.REGRA_NEGOCIO, e.getMessage());
+    }
+
+    @ExceptionHandler(CamposInvalidosException.class)
+    public ProblemDetail handleCamposInvalidos(CamposInvalidosException e) {
+        return Problemas.regraNegocio(e.getMessage(), e.getCampos());
     }
 
     @ExceptionHandler(AuthenticationException.class)

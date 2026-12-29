@@ -90,6 +90,7 @@ public interface PagamentoRepository extends JpaRepository<Pagamento, Long>, Jpa
             select p
             from Pagamento p
             join fetch p.paciente paciente
+            join fetch p.plano
             left join fetch paciente.tomador
             where p.status = :status
               and p.dataPagamento between :inicio and :fim
