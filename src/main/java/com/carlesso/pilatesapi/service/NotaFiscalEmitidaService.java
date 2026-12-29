@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -54,17 +55,17 @@ public class NotaFiscalEmitidaService {
 
     /**
      * Registra (cria ou atualiza) a NFSE emitida de forma idempotente por
-     * {@code (paciente, competência)}. Sob concorrência, dois inserts podem
+     * {@code (paciente, competência)}, só entre as notas sem pagamento (#303). Sob concorrência, dois inserts podem
      * colidir na constraint única; nesse caso a operação é repetida uma vez,
      * quando a busca passa a encontrar o registro já gravado e segue pelo
-     * caminho de atualização — preservando a semântica idempotente (200).
+     * caminho de atualização; duas atualizações simultâneas colidem na versão e repetem do mesmo jeito — preservando a semântica idempotente (200).
      */
     public NotaFiscalEmitidaResponseDTO registrar(NotaFiscalEmitidaRequestDTO dto) {
         try {
             return self.upsert(dto);
-        } catch (DataIntegrityViolationException e) {
+        } catch (DataIntegrityViolationException | OptimisticLockingFailureException e) {
             log.warn(
-                    "Colisão de constraint ao registrar NFSE (pacienteId={}, competencia={}); repetindo como atualização",
+                    "Colisão ao registrar NFSE (pacienteId={}, competencia={}); repetindo como atualização",
                     dto.pacienteId(),
                     dto.competencia());
             return self.upsert(dto);
@@ -85,7 +86,7 @@ public class NotaFiscalEmitidaService {
         validar(dto);
 
         NotaFiscalEmitida nota = repository
-                .findByPacienteIdAndCompetencia(paciente.getId(), competencia)
+                .findByPacienteIdAndCompetenciaAndPagamentoIsNull(paciente.getId(), competencia)
                 .orElseGet(() -> {
                     NotaFiscalEmitida nova = new NotaFiscalEmitida();
                     nova.setPaciente(paciente);
@@ -125,7 +126,7 @@ public class NotaFiscalEmitidaService {
                 .map(NotaFiscalEmitidaResponseDTO::from);
     }
 
-    private static String normalizarLink(String link) {
+    static String normalizarLink(String link) {
         return link == null || link.isBlank() ? null : link.strip();
     }
 

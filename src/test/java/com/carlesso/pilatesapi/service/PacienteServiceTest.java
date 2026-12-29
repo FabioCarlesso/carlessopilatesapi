@@ -66,7 +66,7 @@ class PacienteServiceTest {
         p.setCpf("12345678900");
         p.setTelefone("11912345678");
         p.setDataNascimento(LocalDate.of(1990, 5, 20));
-        p.setEndereco(new Endereco("Rua das Flores", "42", "Centro", "São Paulo", "SP", "01001000"));
+        p.setEndereco(new Endereco("Rua das Flores", "42", "Centro", "São Paulo", "SP", "01001000", null));
         setId(p, 1L);
         return p;
     }
@@ -78,7 +78,7 @@ class PacienteServiceTest {
                 "12345678900",
                 "11912345678",
                 LocalDate.of(1990, 5, 20),
-                new EnderecoDTO("Rua das Flores", "42", "Centro", "São Paulo", "SP", "01001000"),
+                new EnderecoDTO("Rua das Flores", "42", "Centro", "São Paulo", "SP", "01001000", null),
                 null,
                 null,
                 null);
@@ -394,7 +394,7 @@ class PacienteServiceTest {
         when(repository.findById(1L)).thenReturn(Optional.of(paciente()));
         when(repository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        var novoEndereco = new EnderecoDTO("Av. Paulista", "1000", "Bela Vista", "São Paulo", "SP", "01310100");
+        var novoEndereco = new EnderecoDTO("Av. Paulista", "1000", "Bela Vista", "São Paulo", "SP", "01310100", null);
         var dto = new PacienteUpdateDTO(null, null, null, null, novoEndereco, null, null, null, null);
         PacienteResponseDTO response = service.atualizar(1L, dto);
 

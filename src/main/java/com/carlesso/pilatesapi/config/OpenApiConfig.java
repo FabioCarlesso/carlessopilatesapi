@@ -236,7 +236,8 @@ public class OpenApiConfig {
                         "campos",
                         new ArraySchema()
                                 .items(new Schema<>().$ref(REF_SCHEMAS + SCHEMA_CAMPO_INVALIDO))
-                                .description("Presente apenas em erros de validação (`validation`)"))
+                                .description(
+                                        "Presente nos erros de validação (`validation`) e nas regras de negócio que apontam campos, como a emissão de NFSE"))
                 .required(List.of("type", "title", "status", "detail", "timestamp"));
     }
 

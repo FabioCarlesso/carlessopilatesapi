@@ -1,6 +1,7 @@
 package com.carlesso.pilatesapi.entity;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -39,6 +40,10 @@ public class Tomador extends EntidadeAuditavel {
 
     @Column(length = 500)
     private String observacoes;
+
+    /** Opcional; a NFS-e exige endereço quando o tomador tem CNPJ (#303). */
+    @Embedded
+    private Endereco endereco;
 
     @Column(nullable = false)
     private boolean ativo = true;
@@ -89,6 +94,14 @@ public class Tomador extends EntidadeAuditavel {
 
     public void setObservacoes(String observacoes) {
         this.observacoes = observacoes;
+    }
+
+    public Endereco getEndereco() {
+        return endereco;
+    }
+
+    public void setEndereco(Endereco endereco) {
+        this.endereco = endereco;
     }
 
     public boolean isAtivo() {

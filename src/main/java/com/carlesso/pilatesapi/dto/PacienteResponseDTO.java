@@ -20,16 +20,6 @@ public record PacienteResponseDTO(
         Long profissionalPadraoId,
         String profissionalPadraoNome) {
     public static PacienteResponseDTO from(Paciente p) {
-        EnderecoDTO enderecoDTO = null;
-        if (p.getEndereco() != null) {
-            enderecoDTO = new EnderecoDTO(
-                    p.getEndereco().getLogradouro(),
-                    p.getEndereco().getNumero(),
-                    p.getEndereco().getBairro(),
-                    p.getEndereco().getCidade(),
-                    p.getEndereco().getUf(),
-                    p.getEndereco().getCep());
-        }
         return new PacienteResponseDTO(
                 p.getId(),
                 p.getNome(),
@@ -37,7 +27,7 @@ public record PacienteResponseDTO(
                 p.getCpf(),
                 p.getTelefone(),
                 p.getDataNascimento(),
-                enderecoDTO,
+                EnderecoDTO.from(p.getEndereco()),
                 p.isAtivo(),
                 p.getVersion(),
                 p.isCpfNaNota(),

@@ -59,11 +59,12 @@ public class ConfiguracaoFiscalService {
     /** Descrição do serviço na competência {@code MM/AAAA}, pelo modelo configurado ou, sem ele, pelo padrão. */
     @Transactional(readOnly = true)
     public String descricaoServico(String competencia) {
-        return repository
-                .findById(ConfiguracaoFiscal.ID_UNICO)
-                .map(ConfiguracaoFiscal::getModeloDescricaoServico)
-                .orElse(MODELO_DESCRICAO_PADRAO)
-                .replace(MARCADOR_COMPETENCIA, competencia);
+        return descricaoServico(repository.findById(ConfiguracaoFiscal.ID_UNICO).orElse(null), competencia);
+    }
+
+    static String descricaoServico(ConfiguracaoFiscal configuracao, String competencia) {
+        String modelo = configuracao == null ? MODELO_DESCRICAO_PADRAO : configuracao.getModeloDescricaoServico();
+        return modelo.replace(MARCADOR_COMPETENCIA, competencia);
     }
 
     private static void validarIbsCbs(ConfiguracaoFiscalRequestDTO dto) {

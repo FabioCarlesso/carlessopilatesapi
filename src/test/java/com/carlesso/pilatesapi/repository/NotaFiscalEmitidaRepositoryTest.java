@@ -46,7 +46,8 @@ class NotaFiscalEmitidaRepositoryTest extends PostgresTestcontainerSupport {
         entityManager.flush();
         entityManager.clear();
 
-        var nota = repository.findByPacienteIdAndCompetencia(paciente.getId(), LocalDate.of(2026, 4, 1));
+        var nota =
+                repository.findByPacienteIdAndCompetenciaAndPagamentoIsNull(paciente.getId(), LocalDate.of(2026, 4, 1));
 
         assertThat(nota).isPresent();
         assertThat(nota.get().getNumeroNota()).isEqualTo("NF-1");

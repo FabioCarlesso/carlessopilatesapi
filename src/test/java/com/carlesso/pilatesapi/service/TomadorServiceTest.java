@@ -7,6 +7,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.carlesso.pilatesapi.dto.EnderecoDTO;
 import com.carlesso.pilatesapi.dto.TomadorRequestDTO;
 import com.carlesso.pilatesapi.dto.TomadorUpdateDTO;
 import com.carlesso.pilatesapi.entity.Paciente;
@@ -53,7 +54,7 @@ class TomadorServiceTest {
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         var response = service.cadastrar(
-                new TomadorRequestDTO(" Empresa Ltda ", "11.222.333/0001-81", "fin@empresa.com", "", null));
+                new TomadorRequestDTO(" Empresa Ltda ", "11.222.333/0001-81", "fin@empresa.com", "", null, null));
 
         assertThat(response.nome()).isEqualTo("Empresa Ltda");
         assertThat(response.cpfCnpj()).isEqualTo("11222333000181");
@@ -64,7 +65,7 @@ class TomadorServiceTest {
 
     @Test
     void cadastrar_cpfCnpjComQuantidadeDeDigitosInvalida_deveLancarErro() {
-        assertThatThrownBy(() -> service.cadastrar(new TomadorRequestDTO("X", "123", null, null, null)))
+        assertThatThrownBy(() -> service.cadastrar(new TomadorRequestDTO("X", "123", null, null, null, null)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("11 (CPF) ou 14 (CNPJ)");
         verify(repository, never()).save(any());
@@ -74,7 +75,8 @@ class TomadorServiceTest {
     void cadastrar_cpfCnpjDuplicado_deveLancarConflito() {
         when(repository.existsByCpfCnpj("11222333000181")).thenReturn(true);
 
-        assertThatThrownBy(() -> service.cadastrar(new TomadorRequestDTO("X", "11222333000181", null, null, null)))
+        assertThatThrownBy(
+                        () -> service.cadastrar(new TomadorRequestDTO("X", "11222333000181", null, null, null, null)))
                 .isInstanceOf(ConflictException.class);
     }
 
@@ -111,8 +113,8 @@ class TomadorServiceTest {
         when(repository.findById(1L)).thenReturn(Optional.of(tomador(1L)));
         when(repository.existsByCpfCnpjAndIdNot("12345678909", 1L)).thenReturn(true);
 
-        assertThatThrownBy(() ->
-                        service.atualizar(1L, new TomadorUpdateDTO(null, "123.456.789-09", null, null, null, null)))
+        assertThatThrownBy(() -> service.atualizar(
+                        1L, new TomadorUpdateDTO(null, "123.456.789-09", null, null, null, null, null)))
                 .isInstanceOf(ConflictException.class);
     }
 
@@ -125,12 +127,34 @@ class TomadorServiceTest {
         when(repository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
         when(pacienteRepository.contarPorTomador(List.of(1L))).thenReturn(List.of());
 
-        var response = service.atualizar(1L, new TomadorUpdateDTO("Novo Nome", null, "", null, null, null));
+        var response = service.atualizar(1L, new TomadorUpdateDTO("Novo Nome", null, "", null, null, null, null));
 
         assertThat(response.nome()).isEqualTo("Novo Nome");
         assertThat(response.email()).isNull();
         assertThat(response.telefone()).isEqualTo("45999990000");
         assertThat(response.cpfCnpj()).isEqualTo("11222333000181");
+    }
+
+    @Test
+    void endereco_ehGravadoNoCadastroESoMudaQuandoVemNoUpdate() {
+        when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        var endereco = new EnderecoDTO("Rua A", "10", "Centro", "São Paulo", "SP", "01001000", "3550308");
+
+        var criado = service.cadastrar(new TomadorRequestDTO("X", "11222333000181", null, null, null, endereco));
+        assertThat(criado.endereco()).isEqualTo(endereco);
+
+        Tomador t = tomador(1L);
+        t.setEndereco(endereco.toEntity());
+        when(repository.findById(1L)).thenReturn(Optional.of(t));
+        when(repository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(pacienteRepository.contarPorTomador(List.of(1L))).thenReturn(List.of());
+
+        var semEndereco = service.atualizar(1L, new TomadorUpdateDTO("Y", null, null, null, null, null, null));
+        assertThat(semEndereco.endereco()).isEqualTo(endereco);
+
+        var outro = new EnderecoDTO("Rua B", "20", null, null, null, null, "");
+        var trocado = service.atualizar(1L, new TomadorUpdateDTO(null, null, null, null, null, outro, null));
+        assertThat(trocado.endereco()).isEqualTo(new EnderecoDTO("Rua B", "20", null, null, null, null, null));
     }
 
     @Test

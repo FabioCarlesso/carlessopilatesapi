@@ -173,7 +173,11 @@ public class SecurityConfig {
                         .hasAnyRole(AGENDA)
                         .requestMatchers("/planos", "/planos/**", "/pagamentos", "/pagamentos/**")
                         .hasAnyRole(COBRANCA)
-                        .requestMatchers("/api/nfse-emitidas/**", "/api/relatorios/nfse", "/api/relatorios/nfse/**")
+                        .requestMatchers(
+                                "/api/nfse/**",
+                                "/api/nfse-emitidas/**",
+                                "/api/relatorios/nfse",
+                                "/api/relatorios/nfse/**")
                         .hasAnyRole(FISCAL)
                         // Configuração fiscal do estúdio (#302): a área fiscal consulta, só o ADMIN altera.
                         .requestMatchers(HttpMethod.GET, "/api/configuracao-fiscal")

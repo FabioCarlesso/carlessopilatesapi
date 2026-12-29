@@ -75,9 +75,9 @@ public record ConfiguracaoFiscalRequestDTO(
                         example = "0")
                 Long version) {
 
-    static final String UF = "A[CLMP]|BA|CE|DF|ES|GO|M[AGST]|P[ABEIR]|R[JNORS]|S[CEP]|TO";
-    static final String CST_PIS_COFINS = "0[0-9]|49|5[0-6]|6[0-7]|7[0-5]|9[89]";
-    static final String ALIQUOTA_INVALIDA = "deve ser de 0 a 99.99, com até 2 casas decimais";
+    public static final String UF = "A[CLMP]|BA|CE|DF|ES|GO|M[AGST]|P[ABEIR]|R[JNORS]|S[CEP]|TO";
+    public static final String CST_PIS_COFINS = "0[0-9]|49|5[0-6]|6[0-7]|7[0-5]|9[89]";
+    public static final String ALIQUOTA_INVALIDA = "deve ser de 0 a 99.99, com até 2 casas decimais";
 
     /** Normaliza antes da validação: em branco vira nulo, e o CNPJ perde a máscara. */
     public ConfiguracaoFiscalRequestDTO {

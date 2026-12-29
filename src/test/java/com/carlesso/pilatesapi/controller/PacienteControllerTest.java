@@ -62,7 +62,7 @@ class PacienteControllerTest {
                 "12345678900",
                 "11912345678",
                 LocalDate.of(1990, 5, 20),
-                new EnderecoDTO("Rua das Flores", "42", "Centro", "São Paulo", "SP", "01001000"),
+                new EnderecoDTO("Rua das Flores", "42", "Centro", "São Paulo", "SP", "01001000", null),
                 true,
                 null,
                 false,
@@ -80,7 +80,7 @@ class PacienteControllerTest {
                 "12345678900",
                 "11912345678",
                 LocalDate.of(1990, 5, 20),
-                new EnderecoDTO("Rua das Flores", "42", "Centro", "São Paulo", "SP", "01001000"),
+                new EnderecoDTO("Rua das Flores", "42", "Centro", "São Paulo", "SP", "01001000", null),
                 null,
                 null,
                 null);
