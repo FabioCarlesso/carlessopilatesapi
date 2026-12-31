@@ -3,8 +3,12 @@ package com.carlesso.pilatesapi.service;
 import com.carlesso.pilatesapi.dto.ConfiguracaoFiscalRequestDTO;
 import com.carlesso.pilatesapi.dto.ConfiguracaoFiscalResponseDTO;
 import com.carlesso.pilatesapi.entity.ConfiguracaoFiscal;
+import com.carlesso.pilatesapi.exception.Problemas.CampoInvalido;
+import com.carlesso.pilatesapi.exception.RequisicaoInvalidaException;
 import com.carlesso.pilatesapi.repository.ConfiguracaoFiscalRepository;
 import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -71,12 +75,15 @@ public class ConfiguracaoFiscalService {
         if (!dto.informarIbsCbs()) {
             return;
         }
+        List<CampoInvalido> campos = new ArrayList<>();
         if (dto.cstIbsCbs() == null) {
-            throw new IllegalArgumentException("cstIbsCbs é obrigatório quando informarIbsCbs é true");
+            campos.add(new CampoInvalido("cstIbsCbs", "é obrigatório ao informar IBS/CBS"));
         }
         if (dto.classificacaoTributariaIbsCbs() == null) {
-            throw new IllegalArgumentException(
-                    "classificacaoTributariaIbsCbs é obrigatório quando informarIbsCbs é true");
+            campos.add(new CampoInvalido("classificacaoTributariaIbsCbs", "é obrigatória ao informar IBS/CBS"));
+        }
+        if (!campos.isEmpty()) {
+            throw new RequisicaoInvalidaException(campos);
         }
     }
 

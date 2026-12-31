@@ -3,13 +3,17 @@ package com.carlesso.pilatesapi.service;
 import static com.carlesso.pilatesapi.support.ConfiguracaoFiscalFixture.dto;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.carlesso.pilatesapi.entity.ConfiguracaoFiscal;
+import com.carlesso.pilatesapi.exception.Problemas.CampoInvalido;
+import com.carlesso.pilatesapi.exception.RequisicaoInvalidaException;
 import com.carlesso.pilatesapi.repository.ConfiguracaoFiscalRepository;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -104,12 +108,15 @@ class ConfiguracaoFiscalServiceTest {
 
     @Test
     void salvar_informandoIbsCbs_exigeCstEClassificacao() {
-        assertThatThrownBy(() -> service.salvar(dto(Map.of("informarIbsCbs", true))))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("cstIbsCbs");
-        assertThatThrownBy(() -> service.salvar(dto(Map.of("informarIbsCbs", true, "cstIbsCbs", "000"))))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("classificacaoTributariaIbsCbs");
+        assertThat(camposRecusados(Map.of("informarIbsCbs", true)))
+                .containsExactly("cstIbsCbs", "classificacaoTributariaIbsCbs");
+        assertThat(camposRecusados(Map.of("informarIbsCbs", true, "cstIbsCbs", "000")))
+                .containsExactly("classificacaoTributariaIbsCbs");
+    }
+
+    private List<String> camposRecusados(Map<String, ?> alteracoes) {
+        var recusa = catchThrowableOfType(RequisicaoInvalidaException.class, () -> service.salvar(dto(alteracoes)));
+        return recusa.getCampos().stream().map(CampoInvalido::campo).toList();
     }
 
     @Test

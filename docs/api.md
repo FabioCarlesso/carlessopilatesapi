@@ -967,8 +967,8 @@ Dados fiscais do estúdio que servem de sugestão inicial para cada NFS-e (#302)
   tamanho ou do domínio do leiaute, a resposta é `400` com o campo em `campos`.
 - `aliquotaSimplesNacional` vai de `0` a `99.99`, com até duas casas: é o que o `pTotTribSN` comporta no leiaute 1.02.
 - `modeloDescricaoServico` precisa conter o marcador `{competencia}`, trocado por `MM/AAAA`.
-- Com `informarIbsCbs` `true`, `cstIbsCbs` e `classificacaoTributariaIbsCbs` são obrigatórios (`400`, com o nome do campo em
-  `detail`).
+- Com `informarIbsCbs` `true`, `cstIbsCbs` e `classificacaoTributariaIbsCbs` são obrigatórios: `400` com os que faltam em
+  `campos`.
 
 ## Dashboard
 
