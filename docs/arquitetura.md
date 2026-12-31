@@ -133,7 +133,7 @@ quebra de contrato.
 
 | Slug | HTTP | Quando |
 |---|---|---|
-| `validation` | `400` | Bean Validation falhou (`MethodArgumentNotValidException`, `HandlerMethodValidationException`, `ConstraintViolationException`) — traz `campos` |
+| `validation` | `400` | Bean Validation falhou (`MethodArgumentNotValidException`, `HandlerMethodValidationException`, `ConstraintViolationException`) ou validação que cruza campos (`RequisicaoInvalidaException`) — traz `campos` |
 | `bad-request` | `400` | `IllegalArgumentException` (ex.: período inicial maior que o final), JSON malformado, parâmetro obrigatório ausente, type mismatch (ex.: `GET /pacientes/abc`) |
 | `unauthorized` | `401` | Sem token ou token inválido; credenciais erradas no login (mensagem genérica); refresh token inválido, expirado, revogado ou reutilizado (`UnauthorizedException`) |
 | `forbidden` | `403` | Usuário autenticado sem permissão. Nas rotas protegidas por URL o corpo vem do `accessDeniedHandler`; o handler do advice cobre `AccessDeniedException` caso method security seja adotada |

@@ -13,9 +13,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.carlesso.pilatesapi.dto.ConfiguracaoFiscalResponseDTO;
 import com.carlesso.pilatesapi.entity.ConfiguracaoFiscal;
+import com.carlesso.pilatesapi.exception.Problemas.CampoInvalido;
+import com.carlesso.pilatesapi.exception.RequisicaoInvalidaException;
 import com.carlesso.pilatesapi.service.ConfiguracaoFiscalService;
 import com.carlesso.pilatesapi.service.CustomUserDetailsService;
 import com.carlesso.pilatesapi.service.JwtService;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -118,6 +121,20 @@ class ConfiguracaoFiscalControllerTest {
                 .andExpect(jsonPath("$.campos.length()").value(1))
                 .andExpect(jsonPath("$.campos[0].campo").value(campo));
         verifyNoInteractions(service);
+    }
+
+    @Test
+    void salvar_recusadoPeloServico_deveRetornar400ComOsCampos() throws Exception {
+        when(service.salvar(any()))
+                .thenThrow(new RequisicaoInvalidaException(
+                        List.of(new CampoInvalido("cstIbsCbs", "é obrigatório ao informar IBS/CBS"))));
+
+        salvar(Map.of("informarIbsCbs", true))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("https://carlessopilates.com.br/problemas/validation"))
+                .andExpect(jsonPath("$.detail").value("Dados inválidos"))
+                .andExpect(jsonPath("$.campos[0].campo").value("cstIbsCbs"))
+                .andExpect(jsonPath("$.campos[0].mensagem").value("é obrigatório ao informar IBS/CBS"));
     }
 
     @Test

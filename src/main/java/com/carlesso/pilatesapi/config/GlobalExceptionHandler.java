@@ -4,6 +4,7 @@ import com.carlesso.pilatesapi.exception.BusinessException;
 import com.carlesso.pilatesapi.exception.CamposInvalidosException;
 import com.carlesso.pilatesapi.exception.ConflictException;
 import com.carlesso.pilatesapi.exception.Problemas;
+import com.carlesso.pilatesapi.exception.RequisicaoInvalidaException;
 import com.carlesso.pilatesapi.exception.ResourceNotFoundException;
 import com.carlesso.pilatesapi.exception.TipoProblema;
 import com.carlesso.pilatesapi.exception.TooManyRequestsException;
@@ -75,6 +76,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ProblemDetail handleBadRequest(IllegalArgumentException e) {
         return Problemas.de(TipoProblema.REQUISICAO_INVALIDA, e.getMessage());
+    }
+
+    @ExceptionHandler(RequisicaoInvalidaException.class)
+    public ProblemDetail handleRequisicaoInvalida(RequisicaoInvalidaException e) {
+        return Problemas.validacao(e.getCampos());
     }
 
     /**
